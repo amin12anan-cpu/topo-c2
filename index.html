@@ -157,6 +157,49 @@
       border: 1px solid #1e3326;
       border-radius: 6px;
     }
+    /* Cartografía oficial CMT Alijares (CEGET 1:10.000) */
+    .alij-zone-badge {
+      background: rgba(88, 28, 135, 0.72);
+      border: 1px solid rgba(216, 180, 254, 0.85);
+      color: #faf5ff;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.8);
+      text-shadow: 0 1px 2px #000;
+    }
+    .alij-box-lbl {
+      background: rgba(6, 10, 8, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #f8fafc;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 0px 3px;
+      border-radius: 3px;
+      white-space: nowrap;
+      pointer-events: none;
+      text-shadow: 0 1px 2px #000;
+    }
+    .alij-detail-lbl {
+      background: rgba(6, 10, 8, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #f1f5f9;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 600;
+      padding: 0px 3px;
+      border-radius: 2px;
+      white-space: nowrap;
+      pointer-events: none;
+      text-shadow: 0 1px 2px #000;
+    }
+    #map.alij-low-zoom .alij-detail-lbl {
+      display: none;
+    }
   </style>
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
@@ -538,6 +581,47 @@
               <i data-lucide="map" class="w-3 h-3 text-tac-accent"></i> Cargar ejercicio ejemplo Alijares
             </button>
           </div>
+
+          <div class="bg-tac-surface border border-purple-500/60 rounded p-2.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-1">
+              <h3 class="text-[11px] font-mono font-bold text-purple-300 uppercase flex items-center gap-1.5">
+                <i data-lucide="map-pinned" class="w-3.5 h-3.5"></i> Zona Delimitada CMT Alijares (1:10.000)
+              </h3>
+              <span id="alijStatusBadge" class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-tac-bg border border-tac-border text-gray-400">OFF</span>
+            </div>
+            <p class="text-[10px] text-gray-400 leading-relaxed">
+              Cartografía oficial CEGET 2018 (ETRS-89 30S): perímetro, subzonas ZA/ZB, campos de tiro, zonas de caída, exclusión, puertas A–G, vivacs, morteros y cotas. Toca cualquier elemento para ver su MGRS/UTM, navegar o guardarlo.
+            </p>
+            <div class="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+              <button id="btnToggleAlijares" class="py-2 px-2 rounded border border-purple-500 bg-purple-950/60 hover:bg-purple-900/60 text-purple-200 font-bold transition">
+                Activar Zona
+              </button>
+              <button id="btnCenterAlijares" class="py-2 px-2 rounded border border-tac-border bg-tac-bg hover:border-purple-400 text-gray-200 transition">
+                Centrar vista
+              </button>
+            </div>
+            <div class="space-y-1.5 pt-1 border-t border-tac-border/70 font-mono text-[10px] text-gray-300">
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input id="chkAlijPerim" type="checkbox" checked class="mt-0.5 accent-purple-500" />
+                <span>Perímetro oficial CMT (4 sectores) y marco 1:10.000</span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input id="chkAlijSub" type="checkbox" checked class="mt-0.5 accent-purple-500" />
+                <span>Subdivisiones interiores (ZA-1..4 / ZB-1..4)</span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input id="chkAlijZones" type="checkbox" checked class="mt-0.5 accent-purple-500" />
+                <span>Campos de tiro, Caída (A/B), Explosivos (B-1), I-1..I-4 y Exclusión (1–4)</span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input id="chkAlijPts" type="checkbox" checked class="mt-0.5 accent-purple-500" />
+                <span>Puertas (A–G), Vivacs (V-1/V-2), Morteros, Instalaciones y Cotas</span>
+              </label>
+            </div>
+            <div class="text-[9px] font-mono text-gray-500 pt-0.5">
+              Consejo: acerca a zoom ≥14 para ver todas las etiquetas de detalle.
+            </div>
+          </div>
         </div>
 
       </div>
@@ -780,6 +864,7 @@
     const ringsLayer = L.layerGroup().addTo(map);
     const bdLayer = L.layerGroup().addTo(map); // Capa para Rumbo y Distancia (saltos encadenados)
     const importedLayer = L.layerGroup().addTo(map);
+    const alijaresLayer = L.layerGroup().addTo(map); // Capa oficial CMT Alijares CEGET 1:10.000
 
     // Estado global
     let state = {
@@ -787,6 +872,7 @@
       gridEnabled: true,
       gridStep: 0.01,
       declination: -0.3, // Estimación CMT Alijares fin 2026 (δ 2018: 0°50', Δδ: -7,5'/año)
+      alijares: { enabled: false, perim: true, sub: true, zones: true, pts: true },
       waypoints: [],
       routes: [],
       polygons: [],
@@ -1216,6 +1302,332 @@
     }
 
     /* --------------------------------------------------------------------------
+     * 5.05 CARTOGRAFÍA OFICIAL CMT ALIJARES (CEGET 2018 · ESCALA 1:10.000 · ETRS-89 30S)
+     * -------------------------------------------------------------------------- */
+    const u30 = (e, n) => parseUTM(`30S ${e} ${n}`);
+    window._alijItems = [];
+
+    const ALIJARES_DATA = {
+      sheetFrame: [[411891,4412794],[416890,4412793],[416889,4406790],[411890,4406791],[411891,4412794]],
+      perimeters: [
+        {
+          name: 'Recinto Principal CMT Alijares',
+          coords: [[413210,4412620],[413360,4412590],[413390,4412510],[413700,4412440],[413950,4412430],[414120,4412320],[414270,4412220],[414400,4412290],[414560,4412200],[414800,4412160],[414850,4411970],[415010,4411930],[415130,4412000],[415120,4412100],[415320,4412090],[415620,4411910],[415830,4411780],[415980,4411580],[416030,4411290],[416030,4410950],[416100,4410650],[416070,4410490],[416180,4410350],[416180,4410070],[416100,4409510],[416010,4408950],[415950,4408620],[415840,4408280],[415550,4408060],[415130,4407950],[414740,4407790],[414390,4407610],[414220,4407550],[413940,4408010],[413700,4408050],[413450,4407950],[412990,4407650],[412730,4407740],[412660,4408050],[412550,4408400],[412710,4408740],[412800,4409100],[412840,4409400],[412740,4409890],[412710,4410280],[412780,4410660],[412770,4410970],[412930,4410970],[413090,4411070],[413280,4411010],[413440,4410850],[413550,4410870],[413580,4411120],[413470,4411220],[413570,4411490],[413360,4411710],[413280,4411840],[413290,4411920],[413160,4412000],[413250,4412100],[413230,4412220],[413110,4412280],[413160,4412480]]
+        },
+        {
+          name: 'Anexo Este (Cerro de los Pedregales – La Teatina)',
+          coords: [[416240,4410260],[416400,4410270],[416880,4409850],[416620,4409660],[416430,4409690],[416210,4409620],[416290,4409280],[416480,4409080],[416540,4408870],[416310,4408370],[416150,4408010],[416030,4408270],[416120,4408540],[416020,4408840]]
+        },
+        {
+          name: 'Anexo Sur (Montalva – El Espaero)',
+          coords: [[414220,4407460],[414480,4407600],[415040,4407870],[415430,4407980],[415700,4407990],[415630,4407610],[415530,4407600],[415460,4407730],[415140,4407750],[415120,4407640],[414960,4407620],[414940,4407530],[414380,4407500],[414280,4407360]]
+        },
+        {
+          name: 'Anexo Noreste (Pozo de las Nieves)',
+          coords: [[415800,4411860],[416120,4411680],[416280,4411520],[416150,4411340],[416160,4411070],[416080,4410920],[416030,4410920],[416030,4411390],[415940,4411640]]
+        }
+      ],
+      subdivLines: [
+        [[412780,4410950],[413130,4410600],[413370,4410380],[413640,4410210],[413890,4410240],[414310,4410090],[414790,4409910],[415190,4409800],[415500,4409780],[416100,4409630]],
+        [[413680,4412030],[413860,4411810],[413950,4411370],[414000,4411020],[414020,4410700],[413890,4410240]],
+        [[413680,4412030],[414130,4411930],[414510,4411840],[414990,4411640],[415470,4411710],[415830,4411780]],
+        [[415700,4411640],[415550,4411290],[415670,4410860],[415570,4410470],[415500,4409780]],
+        [[413640,4410210],[413540,4409870],[413330,4409470],[413150,4408880],[412860,4408620],[412550,4408400]],
+        [[414310,4410090],[414330,4409710],[414400,4409240],[414470,4408900],[414690,4408550],[414560,4408230],[414390,4407610]],
+        [[415500,4409780],[415440,4409200],[415400,4408600],[415330,4407980]]
+      ],
+      subzoneLabels: [
+        { code: 'ZA-1', pos: [415850,4410380], desc: 'Subzona ZA-1 · Sector Este Norte' },
+        { code: 'ZA-2', pos: [414780,4411960], desc: 'Subzona ZA-2 · Sector Norte / Morteros y Cigarral de la Teja' },
+        { code: 'ZA-3', pos: [414680,4410620], desc: 'Subzona ZA-3 · Sector Central de Tiro y Caída de Proyectiles' },
+        { code: 'ZA-4', pos: [413720,4410780], desc: 'Subzona ZA-4 · Sector La Sisla / Horno de Vidrio' },
+        { code: 'ZB-1', pos: [415750,4409050], desc: 'Subzona ZB-1 · Sector Sureste / Huertas' },
+        { code: 'ZB-2', pos: [414960,4409050], desc: 'Subzona ZB-2 · Sector Central Sur / El Almendral – El Púlpito' },
+        { code: 'ZB-3', pos: [413950,4409350], desc: 'Subzona ZB-3 · Sector Cancho Grande / Los Torrejones' },
+        { code: 'ZB-4', pos: [413150,4409950], desc: 'Subzona ZB-4 · Sector Oeste / Dehesa de la Sisla – Cerro Risquillo' }
+      ],
+      zones: [
+        { name: 'Zona de Caída de Proyectiles A (Norte)', lbl: 'CAÍDA A', color: '#ef4444', wpType: 'peligro', coords: [[414560,4411480],[414760,4411480],[414760,4411660],[414560,4411660]], desc: 'Peligro: Zona de caída de proyectiles A (cuadro norte, ZA-3).' },
+        { name: 'Zona de Caída de Proyectiles A (Sur)', lbl: 'CAÍDA A', color: '#ef4444', wpType: 'peligro', coords: [[414550,4411280],[414780,4411280],[414780,4411460],[414550,4411460]], desc: 'Peligro: Zona de caída de proyectiles A (cuadro sur, ZA-3).' },
+        { name: 'Zona de Caída de Proyectiles B', lbl: 'CAÍDA B', color: '#ef4444', wpType: 'peligro', coords: [[414530,4410850],[414830,4410850],[414830,4411120],[414530,4411120]], desc: 'Peligro: Zona de caída de proyectiles B (605 m, al S de Piedra Blanqueada, ZA-3).' },
+        { name: 'Campo de Tiro CT A-1 (Tirador)', lbl: 'CT A-1', color: '#f59e0b', wpType: 'obj', coords: [[415370,4411390],[415650,4411690],[415720,4411630],[415440,4411330]], desc: 'Campo de Tiro CT A-1 con línea de tiro y espaldón (Los Alijares).' },
+        { name: 'Paseo de Fuego Real A-3', lbl: 'A-3', color: '#f59e0b', wpType: 'obj', coords: [[415090,4411490],[415160,4411560],[415200,4411520],[415130,4411450]], desc: 'Asentamiento / Paseo de Fuego Real A-3 (Cerro de la Vaca).' },
+        { name: 'Campo de Tiro CT A-6 (100 m.)', lbl: 'CT A-6', color: '#f59e0b', wpType: 'obj', coords: [[413960,4411450],[414120,4411470],[414120,4411510],[413960,4411490]], desc: 'Campo de Tiro CT A-6 (100 m) junto a Cerro del Crucero.' },
+        { name: 'I-1 Zona de Combate en Población', lbl: 'I-1', color: '#06b6d4', wpType: 'op', coords: [[415020,4410440],[415520,4410420],[415470,4409800],[415390,4409610],[414990,4409640],[414880,4410160],[415040,4410160]], desc: 'Instalación I-1: Zona de Combate en Población (Casas de la Legua).' },
+        { name: 'I-3 Pista de Silencio', lbl: 'I-3', color: '#06b6d4', wpType: 'op', coords: [[414440,4410160],[414530,4410200],[414610,4410030],[414520,4409990]], desc: 'Instalación I-3: Pista de Silencio (SE de Cerro de los Muertos).' },
+        { name: 'B-1 Campo de Explosivos', lbl: 'B-1', color: '#fb7185', wpType: 'peligro', coords: [[413980,4409100],[414200,4409110],[414150,4408880],[414000,4408890]], desc: 'Zona de Voladuras / Campo de Explosivos B-1 (Corral de las Vacas, ZB-3).' },
+        { name: 'Campo de Granadas (Cancho Grande)', lbl: 'GRANADAS', color: '#fb923c', wpType: 'peligro', coords: [[413810,4409090],[413910,4409140],[413950,4409070],[413850,4409020]], desc: 'Campo de Lanzamiento de Granadas y Puesto de Mando de Cancho Grande (ZB-3).' },
+        { name: 'I-4 Campo de Granadas (Sur / Torremocha)', lbl: 'I-4', color: '#fb923c', wpType: 'peligro', coords: [[414500,4408140],[414820,4408140],[414820,4407870],[414590,4407870],[414500,4407960]], desc: 'Instalación I-4: Campo de Lanzamiento de Granadas Sur (636 m, junto a V-2 Torremocha).' }
+      ],
+      exclusions: [
+        { name: 'Zona de Exclusión 1', lbl: 'EXCL. 1', pos: [414410,4411560], radius: 95, desc: 'Ermita de la Virgen de la Oliva — Zona protegida / exclusión 1.' },
+        { name: 'Zona de Exclusión 2', lbl: 'EXCL. 2', pos: [413070,4410750], radius: 105, desc: 'Estación Meteorológica (616 m) — Zona de exclusión 2.' },
+        { name: 'Zona de Exclusión 3', lbl: 'EXCL. 3', pos: [414000,4411020], radius: 95, desc: 'Transformador N. Horno de Vidrio — Zona de exclusión 3.' },
+        { name: 'Zona de Exclusión 4', lbl: 'EXCL. 4', pos: [413810,4411800], radius: 90, desc: 'Instalación Radio NO Cerro Cortado (580 m) — Zona de exclusión 4.' }
+      ],
+      points: [
+        // Puertas / Accesos (#38bdf8)
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'Pta. A', name: 'Puerta A', pos: [413680,4412030], desc: 'Acceso principal desde Academia de Infantería (522 m).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'Pta. B', name: 'Puerta B', pos: [415830,4411760], desc: 'Acceso NE desde vía de servicio TO-22 (Gemelas).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'Pta. C', name: 'Puerta C', pos: [415080,4407920], desc: 'Acceso Sur vía de servicio CM-40 (Montalva).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'Pta. D', name: 'Puerta D', pos: [415960,4408640], desc: 'Acceso Este vía de servicio Autovía A-42 (ZB-1).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'Pta. E', name: 'Puerta E', pos: [415640,4407740], desc: 'Acceso SE Montalva / Polígono Arca de Noé (N-401).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'Pta. F', name: 'Puerta F', pos: [412550,4408400], desc: 'Acceso SO rotonda Urb. La Hacienda (CM-4013 K.4).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'Pta. G', name: 'Puerta G', pos: [412780,4410960], desc: 'Acceso Oeste frente a Hospital Virgen del Valle (TO-3100).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'K.21', name: 'Acceso K.21 (Solomando)', pos: [412990,4407650], desc: 'Puerta sur CM-40 K.21 (Las Posturas / Solomando).' },
+        { cat: 'puerta', color: '#38bdf8', wpType: 'rp', short: 'K.22', name: 'Acceso K.22 (Torremocha)', pos: [414450,4407620], desc: 'Puerta sur CM-40 K.22 (Casa de Torremocha / V-2).' },
+        // Zonas de Vivac (#10b981)
+        { cat: 'vivac', color: '#10b981', wpType: 'neutral', short: 'V-1', name: 'Vivac V-1 (La Sisla)', pos: [413550,4410680], desc: 'Zona de Vivac V-1 junto a Casas y Palacio de la Sisla (ZA-4).' },
+        { cat: 'vivac', color: '#10b981', wpType: 'neutral', short: 'V-2', name: 'Vivac V-2 (Torremocha)', pos: [414500,4407950], desc: 'Zona de Vivac V-2 junto a Casa de Torremocha e I-4.' },
+        { cat: 'vivac', color: '#10b981', wpType: 'neutral', short: 'Vivac Teja', name: 'Vivac Cigarral de la Teja', pos: [414430,4412090], desc: 'Zona de Vivac Norte junto a Cigarral de la Teja (ZA-2).' },
+        // Línea de Morteros (#f59e0b)
+        { cat: 'mortero', color: '#f59e0b', wpType: 'obj', short: 'A-4 M.', name: 'A-4 Morteros', pos: [414950,4411770], desc: 'Asentamiento de morteros A-4 (ladera S Cerro del Pino, ZA-2).' },
+        { cat: 'mortero', color: '#f59e0b', wpType: 'obj', short: 'A-6 M.', name: 'A-6 Morteros', pos: [414680,4411840], desc: 'Asentamiento de morteros A-6 (Cerro del Pino, ZA-2).' },
+        { cat: 'mortero', color: '#f59e0b', wpType: 'obj', short: 'A-7 M.', name: 'A-7 Morteros', pos: [414540,4411930], desc: 'Asentamiento de morteros A-7 (ZA-2).' },
+        { cat: 'mortero', color: '#f59e0b', wpType: 'obj', short: 'A-8/9 M.', name: 'A-8 / A-9 Morteros', pos: [414550,4411740], desc: 'Asentamientos de morteros A-8 y A-9 (ZA-3 Norte).' },
+        // Instalaciones y Puestos (#60a5fa)
+        { cat: 'inst', color: '#60a5fa', wpType: 'amigo', short: 'Academia Inf.', name: 'Academia de Infantería', pos: [413450,4412330], desc: 'Edificio principal de la Academia de Infantería (516 m).' },
+        { cat: 'inst', color: '#60a5fa', wpType: 'amigo', short: 'Helipuerto', name: 'Helipuerto (H)', pos: [413180,4412360], desc: 'Helipuerto de la Academia de Infantería.' },
+        { cat: 'inst', color: '#60a5fa', wpType: 'amigo', short: 'Pista Aplic.', name: 'Pista de Aplicación', pos: [413840,4412150], desc: 'Pista de aplicación / obstáculos (Academia de Infantería).' },
+        { cat: 'inst', color: '#60a5fa', wpType: 'op', short: 'PC Cancho', name: 'PC Cancho Grande', pos: [413890,4409010], desc: 'Puesto de Mando junto al Campo de Granadas de Cancho Grande.' },
+        { cat: 'inst', color: '#60a5fa', wpType: 'neutral', short: 'Casa Batán', name: 'Casa del Batán', pos: [414070,4411880], desc: 'Referencia interior Casa del Batán (ZA-2/ZA-3).' },
+        { cat: 'inst', color: '#60a5fa', wpType: 'neutral', short: 'Pal. Sisla', name: 'Palacio de la Sisla', pos: [413420,4410560], desc: 'Ruinas / referencia Palacio de la Sisla (ZA-4).' },
+        // Cotas y Referencias Topográficas (#fde047)
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'Catedral 529m', name: 'Vértice Catedral Toledo (529 m)', pos: [412376,4412415], desc: 'Vértice oficial de referencia 30SVK123124 (Z: 529 m).' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'S. Servando 502m', name: 'Castillo San Servando (502 m)', pos: [413230,4412680], desc: 'Referencia visual Norte sobre Puente de Alcántara.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'C. Cortado 583m', name: 'Cerro Cortado / Radio (583 m)', pos: [413890,4411680], desc: 'Cota 583 m y antenas de Radio.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'C. Crucero 591m', name: 'Cerro del Crucero (591 m)', pos: [414180,4411500], desc: 'Cota 591 m junto a CT A-6.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'C. del Pino', name: 'Cerro del Pino (ZA-2)', pos: [414760,4411900], desc: 'Loma dominante sobre la línea de morteros ZA-2.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'Alijares 615m', name: 'Cerro de los Alijares (615 m)', pos: [415150,4411260], desc: 'Cota 615 m en el centro de Los Alijares.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'Horno Vidrio 603m', name: 'Cerros Horno de Vidrio (603 m)', pos: [413850,4410800], desc: 'Cota 603 m dominante en ZA-4.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'Majadas 614m', name: 'Cerro de las Majadas (614 m)', pos: [413970,4410380], desc: 'Cota 614 m al sur de ZA-4.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'Muertos 631m', name: 'Cerro de los Muertos (631 m)', pos: [414310,4410280], desc: 'Cota 631 m junto a Pista de Silencio I-3.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'Cancho Gr. 654m', name: 'Cancho Grande (654 m)', pos: [413800,4408960], desc: 'Cota 654 m en ZB-3.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'El Púlpito 648m', name: 'El Púlpito (648 m)', pos: [414980,4408520], desc: 'Cota 648 m con trincheras en ZB-2.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'Pedregales 660m', name: 'Cerro de los Pedregales (660 m)', pos: [416180,4409420], desc: 'Cota 660 m en el sector Este.' },
+        { cat: 'cota', color: '#fde047', wpType: 'op', short: 'C. Granao 691m', name: 'Cerro Granao (691 m)', pos: [416750,4407510], desc: 'Cota máxima de toda la hoja 1:10.000 (691 m, esquina SE).' }
+      ]
+    };
+
+    function registerAlijPopup(layer, item) {
+      const idx = window._alijItems.push(item) - 1;
+      layer.on('click', (e) => {
+        if (state.mode !== 'nav') return;
+        L.DomEvent.stopPropagation(e);
+        const html = `
+          <div class="font-mono text-[10px] space-y-1.5 min-w-[180px] max-w-[240px]">
+            <div class="text-[9px] text-purple-300 uppercase tracking-wider">${escapeHtml(item.catLabel || 'CMT Alijares')}</div>
+            <div class="font-bold text-white text-[11px]">${escapeHtml(item.name)}</div>
+            <div class="text-gray-300 leading-snug">${escapeHtml(item.desc)}</div>
+            <div class="bg-tac-bg px-1.5 py-1 rounded border border-tac-border/70 text-[9px] space-y-0.5">
+              <div><span class="text-gray-400">MGRS:</span> <span class="text-tac-accent font-bold">${toMGRS(item.lat, item.lon)}</span></div>
+              <div><span class="text-gray-400">UTM:</span> <span class="text-white">${latLonToUTM(item.lat, item.lon)}</span></div>
+            </div>
+            <div class="grid grid-cols-2 gap-1 pt-0.5">
+              <button onclick="window.alijNavIdx(${idx})" class="py-1 px-1.5 rounded bg-cyan-900/70 border border-cyan-500 text-cyan-200 hover:bg-cyan-800 font-bold text-[9px]">➤ Navegar aquí</button>
+              <button onclick="window.alijSaveIdx(${idx})" class="py-1 px-1.5 rounded bg-tac-surface border border-tac-accent/70 text-emerald-300 hover:bg-emerald-950 font-bold text-[9px]">+ Guardar WP</button>
+            </div>
+          </div>`;
+        L.popup().setLatLng(e.latlng || [item.lat, item.lon]).setContent(html).openOn(map);
+      });
+    }
+
+    window.alijNavIdx = (idx) => {
+      const it = window._alijItems[idx];
+      if (!it) return;
+      map.closePopup();
+      setDestination(it.lat, it.lon, it.name);
+    };
+
+    window.alijSaveIdx = (idx) => {
+      const it = window._alijItems[idx];
+      if (!it) return;
+      addWaypoint({ type: it.wpType || 'neutral', label: it.name, lat: it.lat, lon: it.lon, notes: it.desc });
+      saveState();
+      showToast(`Guardado como Waypoint: ${it.name}`, 'info');
+    };
+
+    function getAlijaresBounds() {
+      return L.latLngBounds(ALIJARES_DATA.perimeters[0].coords.map(([e, n]) => u30(e, n)));
+    }
+
+    function updateAlijaresZoomClass() {
+      const mapEl = document.getElementById('map');
+      if (mapEl) mapEl.classList.toggle('alij-low-zoom', map.getZoom() < 14);
+    }
+    map.on('zoomend', updateAlijaresZoomClass);
+
+    function syncAlijaresUI() {
+      const a = state.alijares;
+      const btn = document.getElementById('btnToggleAlijares');
+      const badge = document.getElementById('alijStatusBadge');
+      if (btn) {
+        btn.textContent = a.enabled ? 'Ocultar Zona' : 'Activar Zona';
+        btn.classList.toggle('bg-purple-600', a.enabled);
+        btn.classList.toggle('text-white', a.enabled);
+        btn.classList.toggle('border-purple-300', a.enabled);
+        btn.classList.toggle('bg-purple-950/60', !a.enabled);
+        btn.classList.toggle('text-purple-200', !a.enabled);
+        btn.classList.toggle('border-purple-500', !a.enabled);
+      }
+      if (badge) {
+        badge.textContent = a.enabled ? 'ACTIVA' : 'OFF';
+        badge.classList.toggle('text-purple-300', a.enabled);
+        badge.classList.toggle('border-purple-500', a.enabled);
+        badge.classList.toggle('text-gray-400', !a.enabled);
+        badge.classList.toggle('border-tac-border', !a.enabled);
+      }
+      const mapChk = [['chkAlijPerim', 'perim'], ['chkAlijSub', 'sub'], ['chkAlijZones', 'zones'], ['chkAlijPts', 'pts']];
+      mapChk.forEach(([id, key]) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = !!a[key];
+      });
+    }
+
+    function renderAlijaresZone() {
+      alijaresLayer.clearLayers();
+      window._alijItems = [];
+      updateAlijaresZoomClass();
+      if (!state.alijares.enabled) return;
+
+      // A) Marco de hoja 1:10.000 y perímetro oficial (4 sectores)
+      if (state.alijares.perim) {
+        L.polyline(ALIJARES_DATA.sheetFrame.map(([e, n]) => u30(e, n)), {
+          color: '#cbd5e1', weight: 1, dashArray: '4, 6', opacity: 0.45, interactive: false
+        }).addTo(alijaresLayer);
+
+        ALIJARES_DATA.perimeters.forEach(p => {
+          const latlngs = p.coords.map(([e, n]) => u30(e, n));
+          L.polygon(latlngs, {
+            color: '#a855f7', weight: 7, opacity: 0.28, fill: false, interactive: false
+          }).addTo(alijaresLayer);
+          L.polygon(latlngs, {
+            color: '#c084fc', weight: 2.2, opacity: 0.95, fillColor: '#a855f7', fillOpacity: 0.03, interactive: false
+          }).addTo(alijaresLayer);
+        });
+      }
+
+      // B) Subdivisiones interiores (ZA-1..4 / ZB-1..4)
+      if (state.alijares.sub) {
+        ALIJARES_DATA.subdivLines.forEach(line => {
+          L.polyline(line.map(([e, n]) => u30(e, n)), {
+            color: '#d8b4fe', weight: 1.8, dashArray: '3, 6', opacity: 0.85, interactive: false
+          }).addTo(alijaresLayer);
+        });
+        ALIJARES_DATA.subzoneLabels.forEach(sz => {
+          const [lat, lon] = u30(sz.pos[0], sz.pos[1]);
+          const mk = L.marker([lat, lon], {
+            icon: L.divIcon({
+              className: '',
+              html: `<span class="alij-zone-badge">${escapeHtml(sz.code)}</span>`,
+              iconSize: [44, 18],
+              iconAnchor: [22, 9]
+            })
+          }).addTo(alijaresLayer);
+          registerAlijPopup(mk, {
+            catLabel: 'Subzona CMT Alijares',
+            name: sz.code,
+            lat, lon,
+            wpType: 'neutral',
+            desc: sz.desc
+          });
+        });
+      }
+
+      // C) Campos de tiro, Caída A/B, Explosivos B-1, Instrucción I-1..I-4 y Exclusión 1–4
+      if (state.alijares.zones) {
+        ALIJARES_DATA.zones.forEach(z => {
+          const latlngs = z.coords.map(([e, n]) => u30(e, n));
+          const poly = L.polygon(latlngs, {
+            color: z.color, weight: 2, fillColor: z.color, fillOpacity: 0.16
+          }).addTo(alijaresLayer);
+          const center = poly.getBounds().getCenter();
+          registerAlijPopup(poly, {
+            catLabel: 'Instalación / Zona Táctica',
+            name: z.name,
+            lat: center.lat, lon: center.lng,
+            wpType: z.wpType,
+            desc: z.desc
+          });
+          L.marker([center.lat, center.lng], {
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              html: `<span class="alij-box-lbl" style="border-color:${z.color};color:${z.color}">${escapeHtml(z.lbl)}</span>`,
+              iconSize: [54, 14],
+              iconAnchor: [27, 7]
+            })
+          }).addTo(alijaresLayer);
+        });
+
+        ALIJARES_DATA.exclusions.forEach(ex => {
+          const [lat, lon] = u30(ex.pos[0], ex.pos[1]);
+          const circ = L.circle([lat, lon], {
+            radius: ex.radius, color: '#e879f9', weight: 2, dashArray: '4, 4', fillColor: '#e879f9', fillOpacity: 0.14
+          }).addTo(alijaresLayer);
+          registerAlijPopup(circ, {
+            catLabel: 'Zona de Exclusión (CEGET)',
+            name: ex.name,
+            lat, lon,
+            wpType: 'peligro',
+            desc: ex.desc
+          });
+          L.marker([lat, lon], {
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              html: `<span class="alij-box-lbl" style="border-color:#e879f9;color:#f5d0fe">${escapeHtml(ex.lbl)}</span>`,
+              iconSize: [48, 14],
+              iconAnchor: [24, 7]
+            })
+          }).addTo(alijaresLayer);
+        });
+      }
+
+      // D) Puertas (A–G), Vivacs, Morteros, Instalaciones y Cotas
+      if (state.alijares.pts) {
+        const catMeta = {
+          puerta:  { label: 'Puerta / Acceso CMT', glyph: 'P' },
+          vivac:   { label: 'Zona de Vivac', glyph: 'V' },
+          mortero: { label: 'Línea de Morteros', glyph: 'M' },
+          inst:    { label: 'Instalación / Puesto', glyph: '■' },
+          cota:    { label: 'Cota / Referencia Topográfica', glyph: '▲' }
+        };
+        ALIJARES_DATA.points.forEach(pt => {
+          const [lat, lon] = u30(pt.pos[0], pt.pos[1]);
+          const meta = catMeta[pt.cat] || { label: 'Punto CMT Alijares', glyph: '•' };
+          let dotHtml = '';
+          if (pt.cat === 'cota') {
+            dotHtml = `<svg width="12" height="12" viewBox="0 0 12 12"><polygon points="6,1 11,11 1,11" fill="${pt.color}" stroke="#060a08" stroke-width="1"/></svg>`;
+          } else if (pt.cat === 'vivac') {
+            dotHtml = `<svg width="12" height="12" viewBox="0 0 12 12"><polygon points="6,1 11,11 1,11" fill="${pt.color}" fill-opacity="0.85" stroke="#fff" stroke-width="0.9"/></svg>`;
+          } else if (pt.cat === 'mortero') {
+            dotHtml = `<svg width="12" height="12" viewBox="0 0 12 12"><polygon points="6,1 11,6 6,11 1,6" fill="${pt.color}" stroke="#060a08" stroke-width="1"/></svg>`;
+          } else if (pt.cat === 'puerta') {
+            dotHtml = `<div style="width:11px;height:11px;border-radius:9999px;background:${pt.color};border:1.5px solid #060a08;box-shadow:0 0 3px #000"></div>`;
+          } else {
+            dotHtml = `<div style="width:10px;height:10px;border-radius:2px;background:${pt.color};border:1.5px solid #060a08;box-shadow:0 0 3px #000"></div>`;
+          }
+          const mk = L.marker([lat, lon], {
+            icon: L.divIcon({
+              className: '',
+              html: `<div class="flex items-center gap-1" style="transform:translate(-5px,-5px)">${dotHtml}<span class="alij-detail-lbl" style="color:${pt.color}">${escapeHtml(pt.short)}</span></div>`,
+              iconSize: [12, 12],
+              iconAnchor: [0, 0]
+            })
+          }).addTo(alijaresLayer);
+          registerAlijPopup(mk, {
+            catLabel: meta.label,
+            name: pt.name,
+            lat, lon,
+            wpType: pt.wpType,
+            desc: pt.desc
+          });
+        });
+      }
+    }
+
+    /* --------------------------------------------------------------------------
      * 5.1 PERSISTENCIA LOCAL (se conserva aunque cierres la app)
      * -------------------------------------------------------------------------- */
     const STORE_KEY = 'topoC2_v1';
@@ -1228,6 +1640,7 @@
           polygons: state.polygons.map(p => ({ id: p.id, name: p.name, coords: p.coords })),
           destination: state.destination,
           declination: state.declination,
+          alijares: state.alijares,
           baseLayer: (document.querySelector('input[name="baseLayer"]:checked') || {}).value || 'dark',
           view: { lat: c.lat, lon: c.lng, zoom: map.getZoom() }
         };
@@ -1245,9 +1658,14 @@
         state.declination = data.declination;
         document.getElementById('inputDeclination').value = data.declination;
       }
+      if (data.alijares && typeof data.alijares === 'object') {
+        state.alijares = { ...state.alijares, ...data.alijares };
+      }
       if (data.view) map.setView([data.view.lat, data.view.lon], data.view.zoom);
       state.savedExtra = { destination: data.destination, baseLayer: data.baseLayer };
       renderDrawingsList();
+      syncAlijaresUI();
+      renderAlijaresZone();
       return true;
     }
     setInterval(saveState, 2000);
@@ -1256,6 +1674,8 @@
     map.on('moveend', saveState);
     loadSaved() || loadSampleScenario();
     renderDrawingsList();
+    syncAlijaresUI();
+    renderAlijaresZone();
 
     /* --------------------------------------------------------------------------
      * 6. INTERACCIÓN DEL MAPA: REGLA, LOS, ANILLOS, DIBUJO Y SÍMBOLOS
@@ -2173,10 +2593,44 @@
       document.getElementById('hudMils').textContent = '(0000 mils)';
 
       importedLayer.clearLayers();
+      state.alijares.enabled = false;
+      alijaresLayer.clearLayers();
+      window._alijItems = [];
+      syncAlijaresUI();
       setMode('nav', 'NAVEGACIÓN / EXPLORAR');
       saveState();
       showToast('Mapa dejado virgen. Todo borrado.', 'info');
     }
+
+    // Controles Zona Delimitada CMT Alijares (CEGET 1:10.000)
+    document.getElementById('btnToggleAlijares').addEventListener('click', () => {
+      state.alijares.enabled = !state.alijares.enabled;
+      renderAlijaresZone();
+      syncAlijaresUI();
+      saveState();
+      if (state.alijares.enabled) {
+        map.fitBounds(getAlijaresBounds(), { padding: [30, 30] });
+        showToast('Zona delimitada CMT Alijares activada (1:10.000).', 'info');
+      } else {
+        showToast('Zona delimitada CMT Alijares ocultada.', 'info');
+      }
+    });
+    document.getElementById('btnCenterAlijares').addEventListener('click', () => {
+      if (!state.alijares.enabled) {
+        state.alijares.enabled = true;
+        renderAlijaresZone();
+        syncAlijaresUI();
+        saveState();
+      }
+      map.fitBounds(getAlijaresBounds(), { padding: [30, 30] });
+    });
+    [['chkAlijPerim', 'perim'], ['chkAlijSub', 'sub'], ['chkAlijZones', 'zones'], ['chkAlijPts', 'pts']].forEach(([id, key]) => {
+      document.getElementById(id).addEventListener('change', (e) => {
+        state.alijares[key] = e.target.checked;
+        renderAlijaresZone();
+        saveState();
+      });
+    });
 
     document.querySelectorAll('.btn-open-reset').forEach(btn => {
       btn.addEventListener('click', () => document.getElementById('resetMapModal').classList.remove('hidden'));
