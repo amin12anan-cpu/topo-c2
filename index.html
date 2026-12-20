@@ -518,46 +518,15 @@
       <div id="map"></div>
 
       <!-- HUD FLOTANTE: NAVEGACIÓN POR RUMBO Y DISTANCIA (SALTO ACTUAL) -->
-      <div id="bdHud" class="hidden absolute top-24 left-3 z-[460] w-72 sm:w-80 bg-tac-panel/95 backdrop-blur border border-tac-accent/80 rounded-lg shadow-2xl p-2.5 font-mono text-[10px] space-y-2">
-        <div class="flex items-center justify-between border-b border-tac-border pb-1.5">
-          <div class="flex items-center gap-1.5 text-tac-accent font-bold text-[11px]">
-            <i data-lucide="navigation-2" class="w-3.5 h-3.5"></i>
-            <span id="bdHudTitle">OBJETIVO ACTUAL (TRAMO 1)</span>
-          </div>
-          <button id="btnBdHudClear" class="text-gray-400 hover:text-red-400" title="Limpiar proyección">
-            <i data-lucide="x" class="w-3.5 h-3.5"></i>
-          </button>
-        </div>
-
-        <div class="grid grid-cols-2 gap-1.5 text-center">
-          <div class="bg-tac-bg border border-tac-border rounded p-1.5">
-            <div class="text-gray-400 text-[9px]" id="bdHudDistLabel">DISTANCIA RESTANTE</div>
-            <div id="bdHudDist" class="text-sm font-bold text-white">-- m</div>
-          </div>
-          <div class="bg-tac-bg border border-tac-border rounded p-1.5">
-            <div class="text-gray-400 text-[9px]">RUMBO AL OBJETIVO</div>
-            <div id="bdHudBearing" class="text-sm font-bold text-tac-amber">--°</div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-1">
-          <button id="btnBdGoto" class="py-1 px-2 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-white text-[10px]">
-            Ir al objetivo
-          </button>
-          <button id="btnBdSaveWp" class="py-1 px-2 rounded border border-blue-800 bg-blue-950/50 hover:border-blue-400 text-blue-300 text-[10px]">
-            Guardar Waypoint
-          </button>
-        </div>
-        <div class="grid grid-cols-2 gap-1">
-          <button id="btnBdNextLeg" class="py-1.5 px-2 rounded bg-tac-accent/20 border border-tac-accent text-tac-accent font-bold hover:bg-tac-accent/30 text-[10px]">
-            Siguiente tramo aquí
-          </button>
-          <button id="btnBdClear" class="py-1.5 px-2 rounded border border-red-900/70 bg-red-950/40 hover:bg-red-900/50 text-red-400 text-[10px]">
-            Limpiar proyección
-          </button>
-        </div>
+      <div id="bdHud" class="hidden absolute top-16 left-3 z-[460] bg-tac-panel/55 rounded-lg px-2 py-1.5 font-mono text-[10px] flex items-center gap-1.5 max-w-[60%]">
+        <span id="bdHudTitle" class="text-tac-accent font-bold truncate">TRAMO 1</span>
+        <span class="hidden"><span id="bdHudDistLabel"></span><span id="bdHudDist"></span><span id="bdHudBearing"></span></span>
+        <button id="btnBdGoto" class="px-1.5 py-1 rounded bg-black/40 text-white" title="Ir al objetivo">Ver</button>
+        <button id="btnBdSaveWp" class="px-1.5 py-1 rounded bg-black/40 text-blue-300" title="Guardar waypoint">Guardar</button>
+        <button id="btnBdNextLeg" class="px-1.5 py-1 rounded bg-tac-accent/30 text-tac-accent font-bold" title="Siguiente tramo desde aqu&iacute;">Sig.</button>
+        <button id="btnBdClear" class="px-1.5 py-1 rounded bg-black/40 text-red-400" title="Limpiar"><i data-lucide="x" class="w-3 h-3"></i></button>
+        <button id="btnBdHudClear" class="hidden"></button>
       </div>
-
       <!-- Panel flotante inferior de Perfil de Elevación / Línea de Vista (LOS) -->
       <div id="losPanel" class="hidden absolute bottom-3 left-3 right-3 sm:left-auto sm:right-3 sm:w-[480px] bg-tac-panel/95 backdrop-blur border border-tac-border rounded-lg shadow-2xl z-[450] p-3">
         <div class="flex items-center justify-between mb-2">
@@ -588,25 +557,21 @@
       </div>
 
       <!-- BANNER DE DESTINO (hacia dónde voy) -->
-      <div id="navBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[470] w-[calc(100%-7rem)] max-w-md bg-tac-panel/95 backdrop-blur border-2 border-cyan-400 rounded-xl shadow-2xl px-3 py-2 font-mono">
-        <div class="flex items-center gap-3">
-          <div class="shrink-0 w-11 h-11 rounded-full bg-cyan-500/15 border border-cyan-400 flex items-center justify-center">
-            <svg id="navArrow" viewBox="0 0 40 40" class="w-8 h-8 transition-transform duration-200"><polygon points="20,4 32,34 20,27 8,34" fill="#22d3ee"/></svg>
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="text-[10px] text-cyan-300 uppercase tracking-wider">Voy hacia</div>
-            <div id="navName" class="text-sm font-bold text-white truncate">--</div>
-            <div id="navInfo" class="text-[11px] text-gray-300">--</div>
-            <div id="navAim" class="text-[11px] text-cyan-200"></div>
+      <div id="navBanner" class="hidden absolute top-2 left-1/2 -translate-x-1/2 z-[470] w-[calc(100%-8rem)] max-w-sm font-mono pointer-events-none" style="text-shadow:0 0 3px #000,0 0 6px #000,0 1px 2px #000">
+        <div class="flex items-center gap-2">
+          <svg id="navArrow" viewBox="0 0 40 40" class="shrink-0 w-7 h-7 transition-transform duration-200" style="filter:drop-shadow(0 0 2px #000)"><polygon points="20,4 32,34 20,27 8,34" fill="#22d3ee"/></svg>
+          <div class="flex-1 min-w-0 leading-tight">
+            <div id="navName" class="text-xs font-bold text-white truncate">--</div>
+            <div id="navInfo" class="text-[11px] text-cyan-200 font-bold">--</div>
+            <div id="navAim" class="hidden"></div>
             <div id="navHint" class="text-[11px] text-tac-amber font-bold"></div>
           </div>
-          <button id="btnNavClear" class="shrink-0 p-2 rounded-lg border border-red-900 bg-red-950/40 text-red-400 hover:bg-red-900/50" title="Cancelar destino"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <button id="btnNavClear" class="pointer-events-auto shrink-0 px-1.5 py-0.5 rounded bg-black/50 text-red-400 text-xs" title="Cancelar destino">&times;</button>
         </div>
       </div>
-
       <!-- BRÚJULA LATERAL: el Norte real según hacia dónde miras -->
-      <div id="compassBox" class="absolute right-3 top-16 z-[460] flex flex-col items-center gap-1">
-        <div class="relative w-24 h-24 rounded-full bg-tac-panel/90 border-2 border-tac-border shadow-xl backdrop-blur">
+      <div id="compassBox" class="absolute right-3 top-16 z-[460] flex flex-col items-center gap-1 opacity-75 pointer-events-none">
+        <div class="relative w-24 h-24 rounded-full bg-black/20 border border-white/25">
           <div class="absolute left-1/2 -top-1 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[10px] border-l-transparent border-r-transparent border-t-white z-10" title="Tu frente"></div>
           <svg id="compassDial" viewBox="-50 -50 100 100" class="absolute inset-0 w-full h-full transition-transform duration-150">
             <circle r="44" fill="none" stroke="#1e3326" stroke-width="1"/>
@@ -622,7 +587,7 @@
             <polygon points="0,-46 7,-34 -7,-34" fill="#22d3ee" stroke="#083344" stroke-width="1"/>
           </svg>
         </div>
-        <div id="compassReadout" class="font-mono text-[10px] bg-tac-panel/90 border border-tac-border rounded px-1.5 py-0.5 text-white">Mirando: --</div>
+        <div id="compassReadout" class="font-mono text-[10px] bg-black/35 rounded px-1.5 py-0.5 text-white">Mirando: --</div>
       </div>
 
       <!-- BARRA DE ACCIONES RÁPIDAS (fácil de usar) -->
