@@ -597,6 +597,7 @@
             <div class="text-[10px] text-cyan-300 uppercase tracking-wider">Voy hacia</div>
             <div id="navName" class="text-sm font-bold text-white truncate">--</div>
             <div id="navInfo" class="text-[11px] text-gray-300">--</div>
+            <div id="navAim" class="text-[11px] text-cyan-200"></div>
             <div id="navHint" class="text-[11px] text-tac-amber font-bold"></div>
           </div>
           <button id="btnNavClear" class="shrink-0 p-2 rounded-lg border border-red-900 bg-red-950/40 text-red-400 hover:bg-red-900/50" title="Cancelar destino"><i data-lucide="x" class="w-4 h-4"></i></button>
@@ -1044,9 +1045,55 @@
       L.polygon(polyCoords, { color: '#f43f5e', weight: 1.5, fillColor: '#f43f5e', fillOpacity: 0.14 }).addTo(drawingsLayer);
       state.polygons.push({ name: 'Sector de Tiro Restringido ZA-4', coords: polyCoords });
     }
-    loadSampleScenario();
 
     /* --------------------------------------------------------------------------
+     * 5.1 PERSISTENCIA LOCAL (se conserva aunque cierres la app)
+     * -------------------------------------------------------------------------- */
+    const STORE_KEY = 'topoC2_v1';
+    function saveState() {
+      try {
+        const c = map.getCenter();
+        const data = {
+          waypoints: state.waypoints.map(w => ({ id: w.id, type: w.type, label: w.label, lat: w.lat, lon: w.lon, notes: w.notes })),
+          routes: state.routes,
+          polygons: state.polygons,
+          destination: state.destination,
+          declination: state.declination,
+          baseLayer: (document.querySelector('input[name="baseLayer"]:checked') || {}).value || 'dark',
+          view: { lat: c.lat, lon: c.lng, zoom: map.getZoom() }
+        };
+        localStorage.setItem(STORE_KEY, JSON.stringify(data));
+      } catch (e) { /* almacenamiento no disponible */ }
+    }
+    function loadSaved() {
+      let data;
+      try { data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { data = null; }
+      if (!data) return false;
+      (data.waypoints || []).forEach(addWaypoint);
+      (data.routes || []).forEach(r => {
+        L.polyline(r.coords, { color: '#22c55e', weight: 2.5, dashArray: '6, 6' }).addTo(drawingsLayer);
+        state.routes.push(r);
+      });
+      (data.polygons || []).forEach(p => {
+        L.polygon(p.coords, { color: '#f43f5e', weight: 1.5, fillColor: '#f43f5e', fillOpacity: 0.14 }).addTo(drawingsLayer);
+        state.polygons.push(p);
+      });
+      if (typeof data.declination === 'number') {
+        state.declination = data.declination;
+        document.getElementById('inputDeclination').value = data.declination;
+      }
+      if (data.view) map.setView([data.view.lat, data.view.lon], data.view.zoom);
+      state.savedExtra = { destination: data.destination, baseLayer: data.baseLayer };
+      return true;
+    }
+    setInterval(saveState, 2000);
+    window.addEventListener('pagehide', saveState);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveState(); });
+    map.on('moveend', saveState);
+    loadSaved() || loadSampleScenario();
+
+    /* --------------------------------------------------------------------------
+     * 6. INTERACCIÓN DEL MAPA
      * 6. INTERACCIÓN DEL MAPA: REGLA, LOS, ANILLOS, DIBUJO Y SÍMBOLOS
      * -------------------------------------------------------------------------- */
     function setMode(newMode, labelText) {
@@ -1549,11 +1596,12 @@
 
     function setHeading(deg) {
       // Suavizado circular para que la brújula no tiemble
-      if (state.heading === null) state.heading = deg;
+      if (state.heading === null) state.headingCont = deg;
       else {
-        const diff = ((deg - state.heading + 540) % 360) - 180;
-        state.heading = (state.heading + diff * 0.25 + 360) % 360;
+        const diff = ((((deg - state.headingCont) % 360) + 540) % 360) - 180;
+        state.headingCont += diff * 0.25;   // ángulo continuo (sin saltos al pasar por el Norte)
       }
+      state.heading = ((state.headingCont % 360) + 360) % 360;
       updateCompass();
       updateNav();
       applyMapRotation();
@@ -1592,8 +1640,9 @@
         return;
       }
       // El dial gira al revés que tú: la N siempre señala el Norte real
-      dial.style.transform = `rotate(${-state.heading}deg)`;
-      readout.textContent = `Mirando: ${Math.round(state.heading)}° ${cardinal(state.heading)}`;
+      dial.style.transform = `rotate(${-state.headingCont}deg)`;
+      readout.textContent = `Apuntas: ${Math.round(state.heading)}° ${cardinal(state.heading)}`;
+      readout.classList.add('text-sm', 'font-bold');
     }
 
     function onOrientation(e) {
@@ -1676,17 +1725,28 @@
       const azMag = (az - state.declination + 360) % 360;
       info.textContent = `${fmtDist(dist)} · ${Math.round(az)}° ${cardinal(az)} (${degToMils(azMag)} mils mag.)`;
 
-      // Flecha relativa a tu frente (si no hay sensor, relativa al Norte)
-      const rel = (az - (state.heading || 0) + 360) % 360;
+      // Flecha relativa a tu frente (ángulo continuo: sin giros de 360°)
+      const hc = state.headingCont || 0;
+      const target = az - hc;
+      state.relCont = (state.relCont == null) ? target : state.relCont + ((((target - state.relCont) % 360) + 540) % 360 - 180);
+      const rel = state.relCont;
       arrow.style.transform = `rotate(${rel}deg)`;
-      cDest.style.transform = `rotate(${az - (state.heading || 0)}deg)`;
+      cDest.style.transform = `rotate(${rel}deg)`;
+      const aim = document.getElementById('navAim');
+      hint.classList.remove('text-tac-amber', 'text-green-400', 'text-red-400');
       if (state.heading !== null) {
-        const d = ((rel + 180) % 360) - 180;
-        if (dist < 15) hint.textContent = '✔ Has llegado';
-        else if (Math.abs(d) < 12) hint.textContent = '⬆ Sigue recto';
-        else hint.textContent = d > 0 ? `↱ Gira a la derecha ${Math.round(d)}°` : `↰ Gira a la izquierda ${Math.round(-d)}°`;
+        const d = ((((rel) % 360) + 540) % 360) - 180;
+        aim.textContent = `Apuntas ${Math.round(state.heading)}° ${cardinal(state.heading)} · Debes ${Math.round(az)}° ${cardinal(az)}`;
+        if (dist < 15) { hint.textContent = '✔ Has llegado'; hint.classList.add('text-green-400'); }
+        else if (Math.abs(d) < 12) { hint.textContent = '⬆ Buen camino: sigue recto'; hint.classList.add('text-green-400'); }
+        else {
+          hint.textContent = d > 0 ? `↱ Gira a la derecha ${Math.round(d)}°` : `↰ Gira a la izquierda ${Math.round(-d)}°`;
+          hint.classList.add(Math.abs(d) > 45 ? 'text-red-400' : 'text-tac-amber');
+        }
       } else {
-        hint.textContent = dist < 15 ? '✔ Has llegado' : 'Activa la brújula para ver la flecha según tu orientación';
+        aim.textContent = '';
+        hint.classList.add('text-tac-amber');
+        hint.textContent = dist < 15 ? '✔ Has llegado' : 'Activa la brújula para ver hacia dónde apuntas';
       }
 
       if (navLine) navLayer.removeLayer(navLine);
@@ -1712,6 +1772,19 @@
     document.getElementById('fabCompass').addEventListener('click', enableCompass);
     updateCompass();
 
+    // Restaurar lo guardado: mapa base y destino
+    if (state.savedExtra) {
+      const { baseLayer, destination } = state.savedExtra;
+      if (baseLayer && baseLayers[baseLayer] && baseLayer !== 'dark') {
+        const r = document.querySelector(`input[name="baseLayer"][value="${baseLayer}"]`);
+        if (r) { r.checked = true; Object.values(baseLayers).forEach(l => map.removeLayer(l)); baseLayers[baseLayer].addTo(map); }
+      }
+      if (destination) {
+        setDestination(destination.lat, destination.lon, destination.name, true);
+        if (state.gpsWatchId === null) toggleGPS();
+        showToast(`Destino recuperado: ${destination.name}`, 'info');
+      }
+    }
     // En pantallas pequeñas el panel lateral empieza oculto para ver el mapa
     if (window.innerWidth < 768) document.getElementById('sidebar').classList.add('hidden');
     // Android: la brújula funciona sin permiso, se activa sola
