@@ -1,0 +1,1761 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TOPO-C2 | Sistema Táctico de Topografía y Cartografía</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Tipografía Inter & JetBrains Mono para lectura táctica -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <!-- Leaflet.js CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- leaflet-rotate (girar el mapa según tu orientación) -->
+  <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+
+  <!-- mgrs.js (Conversión Lat/Lon <-> MGRS) -->
+  <script src="https://unpkg.com/mgrs@1.0.0/dist/mgrs.js"></script>
+
+  <!-- Chart.js (Perfil de elevación y LOS) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            tac: {
+              bg: '#060a08',
+              panel: '#0b120e',
+              surface: '#111c16',
+              border: '#1e3326',
+              accent: '#22c55e', // Verde noctiluca táctico
+              accentDim: '#15803d',
+              amber: '#f59e0b',
+              danger: '#ef4444',
+              friendly: '#3b82f6',
+              neutral: '#10b981',
+              unknown: '#eab308',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Estilos tácticos C2 y ajustes para Leaflet en modo oscuro */
+    :root {
+      color-scheme: dark;
+    }
+    html, body {
+      height: 100%;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #060a08;
+      color: #d1fae5;
+      font-family: 'Inter', sans-serif;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #060a08;
+      z-index: 10;
+    }
+    /* Filtros de brillo nocturno para tiles */
+    .leaflet-tile-pane {
+      filter: brightness(0.88) contrast(1.08);
+    }
+    .leaflet-container {
+      background: #060a08;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .leaflet-control-attribution {
+      background: rgba(6, 10, 8, 0.8) !important;
+      color: #6b7280 !important;
+      font-size: 9px !important;
+    }
+    .leaflet-control-attribution a {
+      color: #22c55e !important;
+    }
+    .leaflet-control-zoom a {
+      background-color: #0b120e !important;
+      color: #22c55e !important;
+      border-color: #1e3326 !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background-color: #111c16 !important;
+    }
+    /* Etiquetas tácticas en marcadores */
+    .tac-label {
+      background: rgba(6, 10, 8, 0.88);
+      border: 1px solid #1e3326;
+      color: #ecfdf5;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 3px;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.8);
+    }
+    .grid-label {
+      color: rgba(34, 197, 94, 0.55);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 600;
+      text-shadow: 0 1px 2px #000;
+      pointer-events: none;
+    }
+    /* Scrollbars discretas */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #060a08;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e3326;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #22c55e;
+    }
+    /* Cursores de herramientas */
+    .cursor-crosshair-tac {
+      cursor: crosshair !important;
+    }
+    /* Botón activo */
+    .tool-btn.active {
+      background-color: rgba(34, 197, 94, 0.18);
+      border-color: #22c55e;
+      color: #4ade80;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.25);
+    }
+    /* Popups Leaflet en modo oscuro */
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+      background: #0b120e;
+      color: #ecfdf5;
+      border: 1px solid #1e3326;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden select-none">
+
+  <!-- ==================== BARRA SUPERIOR C2 (BRÚJULA, DECLINACIÓN, ACCIONES) ==================== -->
+  <header class="h-12 bg-tac-panel border-b border-tac-border flex items-center justify-between px-2 sm:px-4 z-30 shrink-0 gap-2">
+    <div class="flex items-center gap-2">
+      <button id="btnToggleSidebar" class="p-1.5 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-tac-accent" title="Mostrar/Ocultar panel lateral (Tab)">
+        <i data-lucide="panel-left" class="w-4 h-4"></i>
+      </button>
+      <div class="flex items-center gap-1.5">
+        <div class="w-2.5 h-2.5 rounded-full bg-tac-accent animate-pulse"></div>
+        <span class="font-mono font-bold text-sm sm:text-base tracking-wider text-white">TOPO<span class="text-tac-accent">-C2</span></span>
+        <span class="hidden md:inline text-[10px] font-mono text-emerald-500/70 border border-tac-border px-1.5 py-0.5 rounded">MVP v1.0</span>
+      </div>
+    </div>
+
+    <!-- Indicador compacto de brújula, acimut y declinación magnética -->
+    <div class="hidden sm:flex items-center gap-3 bg-tac-bg border border-tac-border rounded px-2.5 py-1 font-mono text-xs">
+      <div class="flex items-center gap-1.5" title="Acimut / Rumbo respecto al centro o último tramo">
+        <i data-lucide="compass" class="w-3.5 h-3.5 text-tac-accent"></i>
+        <span class="text-gray-400">AZ:</span>
+        <span id="hudAzimuth" class="text-white font-bold">000.0°</span>
+        <span id="hudMils" class="text-tac-accent text-[10px]">(0000 mils)</span>
+      </div>
+      <div class="h-3 w-px bg-tac-border"></div>
+      <div class="flex items-center gap-1" title="Declinación magnética manual (ajusta rumbo magnético vs geográfico)">
+        <span class="text-gray-400">DECL:</span>
+        <input id="inputDeclination" type="number" step="0.1" value="-0.3" class="w-14 bg-tac-surface border border-tac-border rounded px-1 py-0.5 text-center text-tac-amber focus:outline-none focus:border-tac-accent text-[11px]" />
+        <span class="text-gray-400 text-[10px]">°</span>
+      </div>
+    </div>
+
+    <!-- Controles rápidos: GPS, Cuadrícula, Exportar/Importar -->
+    <div class="flex items-center gap-1.5">
+      <button id="btnGPS" class="flex items-center gap-1 px-2 py-1.5 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-xs font-mono transition" title="Activar Geolocalización GPS en tiempo real">
+        <i data-lucide="locate-fixed" class="w-3.5 h-3.5 text-tac-accent"></i>
+        <span class="hidden md:inline" id="gpsLabel">GPS</span>
+      </button>
+      <button id="btnToggleGrid" class="flex items-center gap-1 px-2 py-1.5 rounded border border-tac-accent bg-tac-accent/15 text-tac-accent text-xs font-mono transition" title="Activar/Desactivar cuadrícula táctica">
+        <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i>
+        <span class="hidden md:inline">GRID</span>
+      </button>
+      <label class="flex items-center gap-1 px-2 py-1.5 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-xs font-mono cursor-pointer" title="Importar sesión JSON o capa local GeoJSON/GPX/KML">
+        <i data-lucide="upload" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span class="hidden lg:inline">IMPORTAR</span>
+        <input id="fileImport" type="file" accept=".json,.geojson,.gpx,.kml" class="hidden" />
+      </label>
+      <button id="btnExportModal" class="flex items-center gap-1 px-2 py-1.5 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-xs font-mono" title="Exportar plano táctico (JSON, GPX, KML)">
+        <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span class="hidden lg:inline">EXPORTAR</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== ÁREA PRINCIPAL (SIDEBAR + MAPA) ==================== -->
+  <div class="flex flex-1 relative overflow-hidden">
+
+    <!-- PANEL LATERAL COLAPSABLE -->
+    <aside id="sidebar" class="w-80 sm:w-88 bg-tac-panel border-r border-tac-border flex flex-col z-20 transition-all duration-200 absolute md:relative inset-y-0 left-0 h-full shadow-2xl md:shadow-none">
+      
+      <!-- Pestañas de navegación del panel -->
+      <div class="grid grid-cols-4 border-b border-tac-border bg-tac-bg text-[10px] font-mono shrink-0">
+        <button data-tab="tab-coords" class="sidebar-tab py-2.5 flex flex-col items-center gap-1 border-b-2 border-tac-accent text-tac-accent bg-tac-surface/50">
+          <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+          <span>COORD</span>
+        </button>
+        <button data-tab="tab-tools" class="sidebar-tab py-2.5 flex flex-col items-center gap-1 border-b-2 border-transparent text-gray-400 hover:text-white">
+          <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+          <span>TOPO/LOS</span>
+        </button>
+        <button data-tab="tab-symbols" class="sidebar-tab py-2.5 flex flex-col items-center gap-1 border-b-2 border-transparent text-gray-400 hover:text-white">
+          <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+          <span>SÍMBOLOS</span>
+        </button>
+        <button data-tab="tab-layers" class="sidebar-tab py-2.5 flex flex-col items-center gap-1 border-b-2 border-transparent text-gray-400 hover:text-white">
+          <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+          <span>CAPAS</span>
+        </button>
+      </div>
+
+      <!-- Contenido de pestañas (Scrollable) -->
+      <div class="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
+
+        <!-- PESTAÑA 1: COORDENADAS Y BUSCADOR -->
+        <div id="tab-coords" class="tab-content space-y-3">
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase flex items-center gap-1.5">
+              <i data-lucide="navigation" class="w-3.5 h-3.5"></i> Posición del Cursor
+            </h3>
+            <div class="space-y-1.5 font-mono text-[11px]">
+              <div class="flex justify-between bg-tac-bg px-2 py-1 rounded border border-tac-border/60">
+                <span class="text-gray-400">MGRS:</span>
+                <span id="cursorMGRS" class="text-tac-accent font-bold select-all">--</span>
+              </div>
+              <div class="flex justify-between bg-tac-bg px-2 py-1 rounded border border-tac-border/60">
+                <span class="text-gray-400">UTM:</span>
+                <span id="cursorUTM" class="text-white select-all">--</span>
+              </div>
+              <div class="flex justify-between bg-tac-bg px-2 py-1 rounded border border-tac-border/60">
+                <span class="text-gray-400">DEC:</span>
+                <span id="cursorLatLon" class="text-white select-all">--</span>
+              </div>
+              <div class="flex justify-between bg-tac-bg px-2 py-1 rounded border border-tac-border/60">
+                <span class="text-gray-400">DMS:</span>
+                <span id="cursorDMS" class="text-gray-300 text-[10px] select-all">--</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Buscador de coordenadas -->
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase flex items-center gap-1.5">
+              <i data-lucide="search" class="w-3.5 h-3.5"></i> Ir a Coordenada
+            </h3>
+            <p class="text-[10px] text-gray-400">Admite MGRS (ej: <code>30SVK123124</code>), UTM (<code>30S 412376 4412415</code>) o Lat/Lon (<code>39.8571, -4.0235</code>).</p>
+            <div class="flex gap-1.5">
+              <input id="coordSearchInput" type="text" placeholder="30SVK123124 o Lat,Lon" class="flex-1 bg-tac-bg border border-tac-border rounded px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none focus:border-tac-accent" />
+              <button id="btnCoordSearch" class="px-2.5 py-1.5 bg-tac-accent text-black font-mono font-bold rounded hover:bg-emerald-400 transition">IR</button>
+            </div>
+          </div>
+
+          <!-- Datos de orientación y referencia CMT Alijares (CEGET 2018) -->
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-1.5 font-mono text-[10px]">
+            <h3 class="text-[11px] font-bold text-tac-amber uppercase flex items-center gap-1.5">
+              <i data-lucide="compass" class="w-3.5 h-3.5"></i> CMT Alijares (CEGET 2018)
+            </h3>
+            <div class="grid grid-cols-2 gap-1 text-gray-300">
+              <div class="bg-tac-bg px-1.5 py-1 rounded border border-tac-border/50">ETRS-89 · <span class="text-tac-accent">30S VK</span></div>
+              <div class="bg-tac-bg px-1.5 py-1 rounded border border-tac-border/50">ω: <span class="text-white">0°38' (11 mils)</span></div>
+              <div class="bg-tac-bg px-1.5 py-1 rounded border border-tac-border/50">δ 2018: <span class="text-white">0°50'</span></div>
+              <div class="bg-tac-bg px-1.5 py-1 rounded border border-tac-border/50">Δδ: <span class="text-white">-7,5'/año</span></div>
+            </div>
+            <div class="text-[9px] text-gray-400 pt-0.5">Declinación estimada fin 2026: <span class="text-tac-amber font-bold">-0.3°</span> (ajustable en barra superior).</div>
+          </div>
+
+          <!-- Configuración de Cuadrícula Militar -->
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase flex items-center gap-1.5">
+              <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i> Cuadrícula Táctica
+            </h3>
+            <div class="flex items-center justify-between">
+              <span class="text-gray-300">Intervalo (paso):</span>
+              <select id="gridStepSelect" class="bg-tac-bg border border-tac-border rounded px-2 py-1 font-mono text-[11px] text-white">
+                <option value="0.005">~500 m (Fino)</option>
+                <option value="0.01" selected>~1 km (Estándar)</option>
+                <option value="0.02">~2 km (Medio)</option>
+                <option value="0.05">~5 km (Amplio)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 2: HERRAMIENTAS TOPOGRÁFICAS Y BALÍSTICAS -->
+        <div id="tab-tools" class="tab-content hidden space-y-3">
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase">Herramientas Activas</h3>
+            <div class="grid grid-cols-1 gap-1.5">
+              <button id="toolMeasure" class="tool-btn flex items-center justify-between px-2.5 py-2 rounded border border-tac-border bg-tac-bg hover:border-tac-accent text-left font-mono text-[11px]">
+                <span class="flex items-center gap-2"><i data-lucide="ruler" class="w-3.5 h-3.5"></i> Regla Multipunto (Mils/°)</span>
+              </button>
+              <button id="toolLOS" class="tool-btn flex items-center justify-between px-2.5 py-2 rounded border border-tac-border bg-tac-bg hover:border-tac-accent text-left font-mono text-[11px]">
+                <span class="flex items-center gap-2"><i data-lucide="mountain" class="w-3.5 h-3.5"></i> Perfil Elevación / LOS (A→B)</span>
+              </button>
+              <button id="toolRings" class="tool-btn flex items-center justify-between px-2.5 py-2 rounded border border-tac-border bg-tac-bg hover:border-tac-accent text-left font-mono text-[11px]">
+                <span class="flex items-center gap-2"><i data-lucide="circle-dashed" class="w-3.5 h-3.5"></i> Anillos de Alcance</span>
+              </button>
+              <button id="toolClearMeasure" class="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded border border-red-900/60 bg-red-950/30 hover:bg-red-900/40 text-red-400 font-mono text-[10px]">
+                <i data-lucide="trash-2" class="w-3 h-3"></i> Limpiar mediciones y anillos
+              </button>
+            </div>
+          </div>
+
+          <!-- Configuración de Anillos -->
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-gray-300 uppercase">Radios de Alcance (metros)</h3>
+            <input id="ringsRadiiInput" type="text" value="500, 1000, 2000, 5000" class="w-full bg-tac-bg border border-tac-border rounded px-2 py-1 font-mono text-[11px] text-white" />
+            <p class="text-[10px] text-gray-400">Separados por comas. Selecciona "Anillos de Alcance" y pulsa en el mapa.</p>
+          </div>
+
+          <!-- HERRAMIENTA: RUMBO Y DISTANCIA (NAVEGACIÓN POR PIERNAS/SALTOS) -->
+          <div class="bg-tac-surface border border-tac-accent/60 rounded p-2.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase flex items-center gap-1.5">
+                <i data-lucide="compass" class="w-3.5 h-3.5"></i> Rumbo y Distancia
+              </h3>
+              <span class="text-[9px] font-mono text-gray-400" id="legCounterBadge">TRAMO 1</span>
+            </div>
+
+            <!-- 1. Selección de origen -->
+            <div class="space-y-1.5 font-mono text-[10px]">
+              <label class="text-gray-400 block">Punto de origen:</label>
+              <select id="bdOriginSelect" class="w-full bg-tac-bg border border-tac-border rounded px-2 py-1 text-[11px] text-white focus:border-tac-accent focus:outline-none">
+                <option value="">-- Seleccionar waypoint --</option>
+              </select>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="btnBdUseGPS" class="flex items-center justify-center gap-1 px-2 py-1 rounded border border-tac-border bg-tac-bg hover:border-tac-accent text-emerald-300">
+                  <i data-lucide="locate-fixed" class="w-3 h-3"></i> Usar mi GPS
+                </button>
+                <button id="btnBdPickMap" class="tool-btn flex items-center justify-center gap-1 px-2 py-1 rounded border border-tac-border bg-tac-bg hover:border-tac-accent text-cyan-300">
+                  <i data-lucide="map-pin" class="w-3 h-3"></i> Elegir en mapa
+                </button>
+              </div>
+              <div id="bdOriginCoords" class="text-[9px] text-gray-400 bg-tac-bg/70 px-1.5 py-1 rounded border border-tac-border/50 truncate">
+                Origen: sin seleccionar
+              </div>
+            </div>
+
+            <!-- 2. Entrada de rumbo, unidad y referencia -->
+            <div class="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+              <div class="col-span-2">
+                <label class="text-gray-400 block mb-0.5">Rumbo / Acimut:</label>
+                <div class="flex gap-1">
+                  <input id="bdBearingInput" type="number" step="0.1" min="0" placeholder="Ej: 135" class="flex-1 bg-tac-bg border border-tac-border rounded px-2 py-1 text-[11px] text-white focus:border-tac-accent focus:outline-none" />
+                  <select id="bdUnitSelect" class="bg-tac-bg border border-tac-border rounded px-1.5 py-1 text-[10px] text-tac-amber focus:outline-none">
+                    <option value="deg">Grados (°)</option>
+                    <option value="mils">Mils (6400)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="col-span-2">
+                <label class="text-gray-400 block mb-0.5">Referencia:</label>
+                <select id="bdRefSelect" class="w-full bg-tac-bg border border-tac-border rounded px-2 py-1 text-[10px] text-white focus:outline-none">
+                  <option value="mag">Rumbo Magnético (aplica declinación)</option>
+                  <option value="geo">Rumbo Geográfico / Cuadrícula</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 3. Entrada de distancia en metros -->
+            <div class="font-mono text-[10px]">
+              <label class="text-gray-400 block mb-0.5">Distancia al objetivo (metros):</label>
+              <input id="bdDistInput" type="number" step="1" min="1" placeholder="Ej: 850" class="w-full bg-tac-bg border border-tac-border rounded px-2 py-1 text-[11px] text-white focus:border-tac-accent focus:outline-none" />
+            </div>
+
+            <!-- 4. Botón principal de proyección -->
+            <button id="btnBdProject" class="w-full py-1.5 rounded bg-tac-accent text-black font-mono font-bold text-[11px] hover:bg-emerald-400 transition flex items-center justify-center gap-1.5">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i> Trazar Rumbo / Proyectar
+            </button>
+
+            <!-- Coordenadas del punto proyectado -->
+            <div id="bdTargetCoordsBox" class="hidden bg-tac-bg border border-tac-border rounded p-2 font-mono text-[10px] space-y-0.5">
+              <div class="text-tac-amber font-bold mb-1">OBJETIVO PROYECTADO:</div>
+              <div class="flex justify-between"><span class="text-gray-400">MGRS:</span><span id="bdResMGRS" class="text-tac-accent font-bold select-all">--</span></div>
+              <div class="flex justify-between"><span class="text-gray-400">UTM:</span><span id="bdResUTM" class="text-white select-all">--</span></div>
+              <div class="flex justify-between"><span class="text-gray-400">DEC:</span><span id="bdResLatLon" class="text-gray-300 select-all">--</span></div>
+            </div>
+          </div>
+
+          <!-- Resultados de Regla Multipunto -->
+          <div id="measureResultsBox" class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-1.5 font-mono text-[11px]">
+            <div class="flex justify-between items-center">
+              <span class="text-tac-accent font-bold">RESULTADO REGLA</span>
+              <span id="measureTotalDist" class="text-white font-bold">0 m</span>
+            </div>
+            <div id="measureSegmentsList" class="text-[10px] text-gray-300 space-y-1 max-h-36 overflow-y-auto">
+              <span class="text-gray-500">Activa la regla y pulsa varios puntos en el mapa. Doble clic o ESC para finalizar.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 3: SIMBOLOGÍA TÁCTICA, DIBUJO Y WAYPOINTS -->
+        <div id="tab-symbols" class="tab-content hidden space-y-3">
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase">Añadir Símbolo Táctico</h3>
+            <div class="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+              <button data-sym="amigo" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-blue-900 bg-blue-950/40 text-blue-300 hover:border-blue-400">
+                <span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span> Amigo
+              </button>
+              <button data-sym="enemigo" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-red-900 bg-red-950/40 text-red-300 hover:border-red-400">
+                <span class="w-2.5 h-2.5 rotate-45 bg-red-500"></span> Enemigo
+              </button>
+              <button data-sym="neutral" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-emerald-900 bg-emerald-950/40 text-emerald-300 hover:border-emerald-400">
+                <span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> Neutral
+              </button>
+              <button data-sym="desconocido" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-yellow-900 bg-yellow-950/40 text-yellow-300 hover:border-yellow-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-yellow-500"></span> Desconocido
+              </button>
+              <button data-sym="op" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-cyan-900 bg-cyan-950/40 text-cyan-300 hover:border-cyan-400">
+                <i data-lucide="eye" class="w-3 h-3"></i> Puesto Obs.
+              </button>
+              <button data-sym="obj" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-rose-900 bg-rose-950/40 text-rose-300 hover:border-rose-400">
+                <i data-lucide="target" class="w-3 h-3"></i> Objetivo
+              </button>
+              <button data-sym="rp" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-indigo-900 bg-indigo-950/40 text-indigo-300 hover:border-indigo-400">
+                <i data-lucide="flag" class="w-3 h-3"></i> P. Reunión
+              </button>
+              <button data-sym="peligro" class="sym-btn tool-btn flex items-center gap-1.5 px-2 py-1.5 rounded border border-amber-900 bg-amber-950/40 text-amber-300 hover:border-amber-400">
+                <i data-lucide="alert-triangle" class="w-3 h-3"></i> Peligro/Mina
+              </button>
+            </div>
+            <!-- Dibujo de rutas y polígonos -->
+            <div class="pt-1 border-t border-tac-border grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+              <button id="toolDrawRoute" class="tool-btn flex items-center justify-center gap-1 px-2 py-1.5 rounded border border-tac-border bg-tac-bg hover:border-tac-accent">
+                <i data-lucide="spline" class="w-3 h-3"></i> Dibujar Ruta
+              </button>
+              <button id="toolDrawPoly" class="tool-btn flex items-center justify-center gap-1 px-2 py-1.5 rounded border border-tac-border bg-tac-bg hover:border-tac-accent">
+                <i data-lucide="pentagon" class="w-3 h-3"></i> Zona/Sector
+              </button>
+            </div>
+          </div>
+
+          <!-- Lista de Waypoints / Objetivos -->
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase">Waypoints y Objetivos</h3>
+              <span id="wpCount" class="text-[10px] font-mono text-gray-400">0</span>
+            </div>
+            <div id="waypointsList" class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+              <!-- Se rellena dinámicamente -->
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 4: CAPAS BASE Y MODO OFFLINE -->
+        <div id="tab-layers" class="tab-content hidden space-y-3">
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-tac-accent uppercase">Mapas Base</h3>
+            <div class="space-y-1.5 font-mono text-[11px]">
+              <label class="flex items-center gap-2 p-2 rounded border border-tac-border bg-tac-bg cursor-pointer hover:border-tac-accent">
+                <input type="radio" name="baseLayer" value="dark" checked class="accent-green-500" />
+                <span>Táctico Oscuro (CartoDB Dark)</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded border border-tac-border bg-tac-bg cursor-pointer hover:border-tac-accent">
+                <input type="radio" name="baseLayer" value="topo" class="accent-green-500" />
+                <span>Topográfico / Curvas (OpenTopo)</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded border border-tac-border bg-tac-bg cursor-pointer hover:border-tac-accent">
+                <input type="radio" name="baseLayer" value="sat" class="accent-green-500" />
+                <span>Satélite (ESRI World Imagery)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="bg-tac-surface border border-tac-border rounded p-2.5 space-y-2">
+            <h3 class="text-[11px] font-mono font-bold text-amber-400 uppercase flex items-center gap-1.5">
+              <i data-lucide="wifi-off" class="w-3.5 h-3.5"></i> Preparación Offline
+            </h3>
+            <p class="text-[10px] text-gray-400 leading-relaxed">
+              Usa el botón <strong>IMPORTAR</strong> de la barra superior para cargar capas locales <code>.geojson</code>, <code>.gpx</code> o <code>.kml</code> directamente sin conexión.
+            </p>
+            <p class="text-[10px] text-gray-500">
+              <em>Nota técnica:</em> En el código fuente está documentado cómo sustituir la URL de los tiles por un servidor local <code>MBTiles</code> o carpeta <code>tiles/{z}/{x}/{y}.png</code> para operación totalmente desconectada.
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Pie del panel lateral: Estado de herramienta activa -->
+      <div class="p-2 bg-tac-bg border-t border-tac-border font-mono text-[10px] flex items-center justify-between">
+        <span class="text-gray-400">MODO:</span>
+        <span id="activeModeLabel" class="text-tac-accent font-bold">NAVEGACIÓN / EXPLORAR</span>
+      </div>
+    </aside>
+
+    <!-- CONTENEDOR DEL MAPA -->
+    <main class="flex-1 relative h-full w-full">
+      <div id="map"></div>
+
+      <!-- HUD FLOTANTE: NAVEGACIÓN POR RUMBO Y DISTANCIA (SALTO ACTUAL) -->
+      <div id="bdHud" class="hidden absolute top-24 left-3 z-[460] w-72 sm:w-80 bg-tac-panel/95 backdrop-blur border border-tac-accent/80 rounded-lg shadow-2xl p-2.5 font-mono text-[10px] space-y-2">
+        <div class="flex items-center justify-between border-b border-tac-border pb-1.5">
+          <div class="flex items-center gap-1.5 text-tac-accent font-bold text-[11px]">
+            <i data-lucide="navigation-2" class="w-3.5 h-3.5"></i>
+            <span id="bdHudTitle">OBJETIVO ACTUAL (TRAMO 1)</span>
+          </div>
+          <button id="btnBdHudClear" class="text-gray-400 hover:text-red-400" title="Limpiar proyección">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 text-center">
+          <div class="bg-tac-bg border border-tac-border rounded p-1.5">
+            <div class="text-gray-400 text-[9px]" id="bdHudDistLabel">DISTANCIA RESTANTE</div>
+            <div id="bdHudDist" class="text-sm font-bold text-white">-- m</div>
+          </div>
+          <div class="bg-tac-bg border border-tac-border rounded p-1.5">
+            <div class="text-gray-400 text-[9px]">RUMBO AL OBJETIVO</div>
+            <div id="bdHudBearing" class="text-sm font-bold text-tac-amber">--°</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1">
+          <button id="btnBdGoto" class="py-1 px-2 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-white text-[10px]">
+            Ir al objetivo
+          </button>
+          <button id="btnBdSaveWp" class="py-1 px-2 rounded border border-blue-800 bg-blue-950/50 hover:border-blue-400 text-blue-300 text-[10px]">
+            Guardar Waypoint
+          </button>
+        </div>
+        <div class="grid grid-cols-2 gap-1">
+          <button id="btnBdNextLeg" class="py-1.5 px-2 rounded bg-tac-accent/20 border border-tac-accent text-tac-accent font-bold hover:bg-tac-accent/30 text-[10px]">
+            Siguiente tramo aquí
+          </button>
+          <button id="btnBdClear" class="py-1.5 px-2 rounded border border-red-900/70 bg-red-950/40 hover:bg-red-900/50 text-red-400 text-[10px]">
+            Limpiar proyección
+          </button>
+        </div>
+      </div>
+
+      <!-- Panel flotante inferior de Perfil de Elevación / Línea de Vista (LOS) -->
+      <div id="losPanel" class="hidden absolute bottom-3 left-3 right-3 sm:left-auto sm:right-3 sm:w-[480px] bg-tac-panel/95 backdrop-blur border border-tac-border rounded-lg shadow-2xl z-[450] p-3">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-2">
+            <i data-lucide="mountain" class="w-4 h-4 text-tac-accent"></i>
+            <span class="font-mono text-xs font-bold text-white">PERFIL DE ELEVACIÓN Y LÍNEA DE VISTA (LOS)</span>
+          </div>
+          <button id="btnCloseLOS" class="text-gray-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 mb-2 font-mono text-[10px] text-center">
+          <div class="bg-tac-bg border border-tac-border rounded p-1">
+            <div class="text-gray-400">ESTADO LOS</div>
+            <div id="losStatus" class="font-bold text-tac-accent">--</div>
+          </div>
+          <div class="bg-tac-bg border border-tac-border rounded p-1">
+            <div class="text-gray-400">DESNIVEL / %</div>
+            <div id="losSlope" class="font-bold text-white">--</div>
+          </div>
+          <div class="bg-tac-bg border border-tac-border rounded p-1">
+            <div class="text-gray-400">ÁNGULO (MILS)</div>
+            <div id="losAngle" class="font-bold text-amber-400">--</div>
+          </div>
+        </div>
+        <div class="h-36 w-full relative">
+          <canvas id="losChart"></canvas>
+        </div>
+        <div id="losSourceNote" class="text-[9px] font-mono text-gray-500 mt-1 text-right">Fuente: Open-Meteo Elevation</div>
+      </div>
+
+      <!-- BANNER DE DESTINO (hacia dónde voy) -->
+      <div id="navBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[470] w-[calc(100%-7rem)] max-w-md bg-tac-panel/95 backdrop-blur border-2 border-cyan-400 rounded-xl shadow-2xl px-3 py-2 font-mono">
+        <div class="flex items-center gap-3">
+          <div class="shrink-0 w-11 h-11 rounded-full bg-cyan-500/15 border border-cyan-400 flex items-center justify-center">
+            <svg id="navArrow" viewBox="0 0 40 40" class="w-8 h-8 transition-transform duration-200"><polygon points="20,4 32,34 20,27 8,34" fill="#22d3ee"/></svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="text-[10px] text-cyan-300 uppercase tracking-wider">Voy hacia</div>
+            <div id="navName" class="text-sm font-bold text-white truncate">--</div>
+            <div id="navInfo" class="text-[11px] text-gray-300">--</div>
+            <div id="navHint" class="text-[11px] text-tac-amber font-bold"></div>
+          </div>
+          <button id="btnNavClear" class="shrink-0 p-2 rounded-lg border border-red-900 bg-red-950/40 text-red-400 hover:bg-red-900/50" title="Cancelar destino"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+
+      <!-- BRÚJULA LATERAL: el Norte real según hacia dónde miras -->
+      <div id="compassBox" class="absolute right-3 top-16 z-[460] flex flex-col items-center gap-1">
+        <div class="relative w-24 h-24 rounded-full bg-tac-panel/90 border-2 border-tac-border shadow-xl backdrop-blur">
+          <div class="absolute left-1/2 -top-1 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[10px] border-l-transparent border-r-transparent border-t-white z-10" title="Tu frente"></div>
+          <svg id="compassDial" viewBox="-50 -50 100 100" class="absolute inset-0 w-full h-full transition-transform duration-150">
+            <circle r="44" fill="none" stroke="#1e3326" stroke-width="1"/>
+            <g stroke="#22c55e" stroke-width="1" opacity="0.6"><line y1="-44" y2="-38"/><line x1="44" x2="38"/><line y1="44" y2="38"/><line x1="-44" x2="-38"/></g>
+            <polygon points="0,-36 6,0 -6,0" fill="#ef4444"/>
+            <polygon points="0,36 6,0 -6,0" fill="#6b7280"/>
+            <text id="cmpN" x="0" y="-24" text-anchor="middle" font-size="15" font-weight="800" fill="#fff" font-family="JetBrains Mono">N</text>
+            <text x="31" y="4" text-anchor="middle" font-size="9" fill="#9ca3af" font-family="JetBrains Mono">E</text>
+            <text x="0" y="34" text-anchor="middle" font-size="9" fill="#9ca3af" font-family="JetBrains Mono">S</text>
+            <text x="-31" y="4" text-anchor="middle" font-size="9" fill="#9ca3af" font-family="JetBrains Mono">O</text>
+          </svg>
+          <svg id="compassDest" viewBox="-50 -50 100 100" class="hidden absolute inset-0 w-full h-full transition-transform duration-150">
+            <polygon points="0,-46 7,-34 -7,-34" fill="#22d3ee" stroke="#083344" stroke-width="1"/>
+          </svg>
+        </div>
+        <div id="compassReadout" class="font-mono text-[10px] bg-tac-panel/90 border border-tac-border rounded px-1.5 py-0.5 text-white">Mirando: --</div>
+      </div>
+
+      <!-- BARRA DE ACCIONES RÁPIDAS (fácil de usar) -->
+      <div class="absolute bottom-10 left-3 z-[440] flex gap-2 font-mono">
+        <button id="fabGPS" class="flex flex-col items-center justify-center w-16 h-16 rounded-xl bg-tac-panel/95 border-2 border-tac-border hover:border-tac-accent text-[10px] text-white shadow-xl">
+          <i data-lucide="locate-fixed" class="w-6 h-6 text-tac-accent"></i>Mi posición
+        </button>
+        <button id="fabDest" class="tool-btn flex flex-col items-center justify-center w-16 h-16 rounded-xl bg-tac-panel/95 border-2 border-cyan-500 hover:border-cyan-300 text-[10px] text-white shadow-xl">
+          <i data-lucide="navigation" class="w-6 h-6 text-cyan-300"></i>Destino
+        </button>
+        <button id="fabCompass" class="flex flex-col items-center justify-center w-16 h-16 rounded-xl bg-tac-panel/95 border-2 border-tac-border hover:border-tac-accent text-[10px] text-white shadow-xl">
+          <i data-lucide="compass" class="w-6 h-6 text-tac-amber"></i>Brújula
+        </button>
+        <button id="fabRotate" class="flex flex-col items-center justify-center w-16 h-16 rounded-xl bg-tac-panel/95 border-2 border-tac-border hover:border-tac-accent text-[10px] text-white shadow-xl">
+          <i data-lucide="rotate-cw" class="w-6 h-6 text-emerald-300"></i><span id="fabRotateLbl">Girar mapa</span>
+        </button>
+      </div>
+
+      <!-- Notificaciones Toast discretas -->
+      <div id="toastContainer" class="absolute bottom-28 left-3 z-[600] flex flex-col gap-1.5 pointer-events-none"></div>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL EXPORTAR (JSON / GPX / KML) ==================== -->
+  <div id="exportModal" class="hidden fixed inset-0 bg-black/75 z-[1000] flex items-center justify-center p-4">
+    <div class="bg-tac-panel border border-tac-border rounded-lg w-full max-w-sm p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-tac-border pb-2">
+        <h3 class="font-mono font-bold text-sm text-tac-accent flex items-center gap-2">
+          <i data-lucide="download" class="w-4 h-4"></i> EXPORTAR PLANO TÁCTICO
+        </h3>
+        <button id="btnCloseExport" class="text-gray-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="space-y-2 font-mono text-xs">
+        <button id="btnDoExportJSON" class="w-full py-2 px-3 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-left flex justify-between items-center">
+          <span>Sesión Completa (.JSON)</span>
+          <span class="text-[10px] text-tac-accent">Marcadores+Rutas+Zonas</span>
+        </button>
+        <button id="btnDoExportGPX" class="w-full py-2 px-3 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-left flex justify-between items-center">
+          <span>Rutas y Waypoints (.GPX)</span>
+          <span class="text-[10px] text-gray-400">GPS de campo</span>
+        </button>
+        <button id="btnDoExportKML" class="w-full py-2 px-3 rounded border border-tac-border bg-tac-surface hover:border-tac-accent text-left flex justify-between items-center">
+          <span>Capa Cartográfica (.KML)</span>
+          <span class="text-[10px] text-gray-400">Google Earth / ATAK</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL EDITAR MARCADOR ==================== -->
+  <div id="editMarkerModal" class="hidden fixed inset-0 bg-black/75 z-[1000] flex items-center justify-center p-4">
+    <div class="bg-tac-panel border border-tac-border rounded-lg w-full max-w-sm p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-tac-border pb-2">
+        <h3 class="font-mono font-bold text-sm text-tac-accent">EDITAR SÍMBOLO TÁCTICO</h3>
+        <button id="btnCloseEditMarker" class="text-gray-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="space-y-2.5 text-xs font-mono">
+        <input type="hidden" id="editMarkerId" />
+        <div>
+          <label class="block text-gray-400 mb-1">Etiqueta / Indicativo:</label>
+          <input id="editMarkerLabel" type="text" class="w-full bg-tac-bg border border-tac-border rounded px-2 py-1.5 text-white focus:border-tac-accent focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-gray-400 mb-1">Notas / Altitud (m):</label>
+          <textarea id="editMarkerNotes" rows="2" class="w-full bg-tac-bg border border-tac-border rounded px-2 py-1.5 text-white focus:border-tac-accent focus:outline-none"></textarea>
+        </div>
+        <div class="flex justify-between pt-2">
+          <button id="btnDeleteMarker" class="px-3 py-1.5 rounded bg-red-950/60 border border-red-800 text-red-400 hover:bg-red-900/60">Eliminar</button>
+          <button id="btnSaveMarker" class="px-4 py-1.5 rounded bg-tac-accent text-black font-bold hover:bg-emerald-400">Guardar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LÓGICA PRINCIPAL DE LA APLICACIÓN ==================== -->
+  <script>
+    // Inicializar iconos Lucide
+    lucide.createIcons();
+
+    /* --------------------------------------------------------------------------
+     * 1. CONFIGURACIÓN DEL MAPA Y CAPAS BASE
+     * --------------------------------------------------------------------------
+     * CÓMO AMPLIAR A MODO OFFLINE TOTAL:
+     * Para usar tiles locales sin internet, sustituye la URL de `baseLayers.dark`
+     * por una ruta local como: './tiles/{z}/{x}/{y}.png' o un servidor MBTiles.
+     */
+    const INITIAL_CENTER = [39.838, -4.008]; // CMT de Alijares, Toledo
+    const INITIAL_ZOOM = 14;
+
+    const map = L.map('map', {
+      center: INITIAL_CENTER,
+      zoom: INITIAL_ZOOM,
+      zoomControl: false,
+      doubleClickZoom: false,
+      rotate: true,
+      touchRotate: false,
+      rotateControl: false,
+      bearing: 0
+    });
+
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map);
+
+    const baseLayers = {
+      dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        maxZoom: 19
+      }),
+      topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenTopoMap',
+        maxZoom: 17
+      }),
+      sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19
+      })
+    };
+    baseLayers.dark.addTo(map);
+
+    // Grupos de capas tácticas
+    const gridLayer = L.layerGroup().addTo(map);
+    const symbolsLayer = L.layerGroup().addTo(map);
+    const drawingsLayer = L.layerGroup().addTo(map);
+    const measureLayer = L.layerGroup().addTo(map);
+    const losLayer = L.layerGroup().addTo(map);
+    const ringsLayer = L.layerGroup().addTo(map);
+    const bdLayer = L.layerGroup().addTo(map); // Capa para Rumbo y Distancia (saltos encadenados)
+    const importedLayer = L.layerGroup().addTo(map);
+
+    // Estado global
+    let state = {
+      mode: 'nav', // 'nav', 'measure', 'los', 'rings', 'bd_pick', 'symbol:<tipo>', 'draw_route', 'draw_poly'
+      gridEnabled: true,
+      gridStep: 0.01,
+      declination: -0.3, // Estimación CMT Alijares fin 2026 (δ 2018: 0°50', Δδ: -7,5'/año)
+      waypoints: [],
+      routes: [],
+      polygons: [],
+      measurePoints: [],
+      losPoints: [],
+      drawPoints: [],
+      tempLine: null,
+      gpsWatchId: null,
+      gpsMarker: null,
+      gpsCircle: null,
+      gpsLastLatLng: null,
+      losChart: null,
+      // Estado de navegación por Rumbo y Distancia (saltos/piernas)
+      bdOrigin: null,
+      bdTarget: null,
+      bdLegCount: 1,
+      bdHistoryLine: null,
+      bdHistoryCoords: [],
+      bdActiveLine: null,
+      bdTargetMarker: null
+    };
+
+    // Definición de simbología táctica
+    // CÓMO AMPLIAR A MIL-STD-2525 / APP-6D:
+    // Puedes reemplazar el SVG inline en `getSymbolIcon()` usando la librería `milsymbol`
+    // (ms.Symbol('SFG-UCI---', {size: 28}).asSVG()).
+    const SYMBOL_DEFS = {
+      amigo:       { label: 'Amigo',       color: '#3b82f6', shape: 'rect' },
+      enemigo:     { label: 'Enemigo',     color: '#ef4444', shape: 'diamond' },
+      neutral:     { label: 'Neutral',     color: '#10b981', shape: 'rect' },
+      desconocido: { label: 'Desconocido', color: '#eab308', shape: 'circle' },
+      op:          { label: 'OP',          color: '#06b6d4', shape: 'triangle' },
+      obj:         { label: 'OBJ',         color: '#f43f5e', shape: 'target' },
+      rp:          { label: 'RP',          color: '#6366f1', shape: 'flag' },
+      peligro:     { label: 'PELIGRO',     color: '#f59e0b', shape: 'triangle' }
+    };
+
+    /* --------------------------------------------------------------------------
+     * 2. UTILIDADES DE NOTIFICACIÓN (TOAST) Y CONVERSIÓN DE COORDENADAS
+     * -------------------------------------------------------------------------- */
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        info: 'border-tac-accent text-emerald-100',
+        warn: 'border-amber-500 text-amber-200',
+        error: 'border-red-500 text-red-200'
+      };
+      const el = document.createElement('div');
+      el.className = `bg-tac-panel/95 border-l-4 ${colors[type] || colors.info} px-3 py-2 rounded shadow-lg font-mono text-[11px] max-w-xs transition-opacity duration-300`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function toDMS(deg, isLat) {
+      const dir = isLat ? (deg >= 0 ? 'N' : 'S') : (deg >= 0 ? 'E' : 'W');
+      const abs = Math.abs(deg);
+      const d = Math.floor(abs);
+      const mFloat = (abs - d) * 60;
+      const m = Math.floor(mFloat);
+      const s = ((mFloat - m) * 60).toFixed(1);
+      return `${d}°${String(m).padStart(2,'0')}'${String(s).padStart(4,'0')}"${dir}`;
+    }
+
+    // Conversión aproximada Lat/Lon -> UTM (WGS84) para visualización táctica
+    function latLonToUTM(lat, lon) {
+      const zone = Math.floor((lon + 180) / 6) + 1;
+      const bands = 'CDEFGHJKLMNPQRSTUVWX';
+      const band = bands[Math.floor((lat + 80) / 8)] || 'N';
+      const a = 6378137.0;
+      const eccSquared = 0.00669438;
+      const k0 = 0.9996;
+      const latRad = lat * Math.PI / 180;
+      const lonRad = lon * Math.PI / 180;
+      const lonOrigin = (zone - 1) * 6 - 180 + 3;
+      const lonOriginRad = lonOrigin * Math.PI / 180;
+      const eccPrimeSquared = eccSquared / (1 - eccSquared);
+      const N = a / Math.sqrt(1 - eccSquared * Math.sin(latRad) ** 2);
+      const T = Math.tan(latRad) ** 2;
+      const C = eccPrimeSquared * Math.cos(latRad) ** 2;
+      const A = Math.cos(latRad) * (lonRad - lonOriginRad);
+      const M = a * ((1 - eccSquared/4 - 3*eccSquared**2/64 - 5*eccSquared**3/256) * latRad
+                - (3*eccSquared/8 + 3*eccSquared**2/32 + 45*eccSquared**3/1024) * Math.sin(2*latRad)
+                + (15*eccSquared**2/256 + 45*eccSquared**3/1024) * Math.sin(4*latRad)
+                - (35*eccSquared**3/3072) * Math.sin(6*latRad));
+      const easting = k0 * N * (A + (1 - T + C) * A**3/6 + (5 - 18*T + T**2 + 72*C - 58*eccPrimeSquared) * A**5/120) + 500000.0;
+      let northing = k0 * (M + N * Math.tan(latRad) * (A**2/2 + (5 - T + 9*C + 4*C**2) * A**4/24 + (61 - 58*T + T**2 + 600*C - 330*eccPrimeSquared) * A**6/720));
+      if (lat < 0) northing += 10000000.0;
+      return `${zone}${band} ${Math.round(easting)} ${Math.round(northing)}`;
+    }
+
+    function toMGRS(lat, lon) {
+      try {
+        return mgrs.forward([lon, lat], 4); // Precisión 10 m
+      } catch {
+        return 'N/D';
+      }
+    }
+
+    // Cálculo de acimut geográfico entre dos puntos (grados 0-360)
+    function calcBearing(lat1, lon1, lat2, lon2) {
+      const toRad = d => d * Math.PI / 180;
+      const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+      const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+      const brng = Math.atan2(y, x) * 180 / Math.PI;
+      return (brng + 360) % 360;
+    }
+
+    function degToMils(deg) {
+      return Math.round(((deg % 360) + 360) % 360 * (6400 / 360));
+    }
+
+    /* --------------------------------------------------------------------------
+     * 3. CUADRÍCULA TÁCTICA SUPERPUESTA
+     * -------------------------------------------------------------------------- */
+    function drawGrid() {
+      gridLayer.clearLayers();
+      if (!state.gridEnabled) return;
+      const b = map.getBounds();
+      const step = state.gridStep;
+      const startLat = Math.floor(b.getSouth() / step) * step;
+      const endLat = Math.ceil(b.getNorth() / step) * step;
+      const startLon = Math.floor(b.getWest() / step) * step;
+      const endLon = Math.ceil(b.getEast() / step) * step;
+
+      // Evitar saturar el mapa si el zoom está muy alejado
+      if ((endLat - startLat) / step > 45 || (endLon - startLon) / step > 45) return;
+
+      for (let lat = startLat; lat <= endLat; lat += step) {
+        L.polyline([[lat, startLon], [lat, endLon]], {
+          color: '#22c55e', weight: 0.7, opacity: 0.25, interactive: false
+        }).addTo(gridLayer);
+        L.marker([lat, b.getWest() + (b.getEast() - b.getWest()) * 0.01], {
+          icon: L.divIcon({ className: 'grid-label', html: lat.toFixed(3), iconSize: [40, 12] }),
+          interactive: false
+        }).addTo(gridLayer);
+      }
+      for (let lon = startLon; lon <= endLon; lon += step) {
+        L.polyline([[startLat, lon], [endLat, lon]], {
+          color: '#22c55e', weight: 0.7, opacity: 0.25, interactive: false
+        }).addTo(gridLayer);
+        L.marker([b.getNorth() - (b.getNorth() - b.getSouth()) * 0.03, lon], {
+          icon: L.divIcon({ className: 'grid-label', html: lon.toFixed(3), iconSize: [40, 12] }),
+          interactive: false
+        }).addTo(gridLayer);
+      }
+    }
+    map.on('moveend zoomend', drawGrid);
+    drawGrid();
+
+    /* --------------------------------------------------------------------------
+     * 4. SIMBOLOGÍA, MARCADORES ARRASTRABLES Y LISTA DE WAYPOINTS
+     * -------------------------------------------------------------------------- */
+    function getSymbolIcon(type, label) {
+      const def = SYMBOL_DEFS[type] || SYMBOL_DEFS.amigo;
+      let svgShape = '';
+      if (def.shape === 'rect') {
+        svgShape = `<rect x="4" y="6" width="18" height="14" rx="2" fill="${def.color}33" stroke="${def.color}" stroke-width="2"/>`;
+      } else if (def.shape === 'diamond') {
+        svgShape = `<polygon points="13,2 24,13 13,24 2,13" fill="${def.color}33" stroke="${def.color}" stroke-width="2"/>`;
+      } else if (def.shape === 'circle') {
+        svgShape = `<circle cx="13" cy="13" r="9" fill="${def.color}33" stroke="${def.color}" stroke-width="2"/>`;
+      } else if (def.shape === 'triangle') {
+        svgShape = `<polygon points="13,3 23,22 3,22" fill="${def.color}33" stroke="${def.color}" stroke-width="2"/>`;
+      } else if (def.shape === 'target') {
+        svgShape = `<circle cx="13" cy="13" r="8" fill="none" stroke="${def.color}" stroke-width="2"/><line x1="13" y1="2" x2="13" y2="24" stroke="${def.color}" stroke-width="1.5"/><line x1="2" y1="13" x2="24" y2="13" stroke="${def.color}" stroke-width="1.5"/>`;
+      } else {
+        svgShape = `<path d="M6 22V4l12 5-12 5" fill="${def.color}44" stroke="${def.color}" stroke-width="2"/>`;
+      }
+      const html = `
+        <div class="flex flex-col items-center">
+          <svg width="26" height="26" viewBox="0 0 26 26" class="drop-shadow">${svgShape}</svg>
+          <span class="tac-label -mt-1">${label}</span>
+        </div>
+      `;
+      return L.divIcon({ className: '', html, iconSize: [26, 40], iconAnchor: [13, 13] });
+    }
+
+    function addWaypoint(data) {
+      const wp = {
+        id: data.id || 'wp_' + Date.now() + Math.floor(Math.random() * 1000),
+        type: data.type || 'amigo',
+        label: data.label || SYMBOL_DEFS[data.type]?.label || 'WP',
+        lat: data.lat,
+        lon: data.lon,
+        notes: data.notes || ''
+      };
+      const marker = L.marker([wp.lat, wp.lon], {
+        icon: getSymbolIcon(wp.type, wp.label),
+        draggable: true
+      }).addTo(symbolsLayer);
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        wp.lat = pos.lat;
+        wp.lon = pos.lng;
+        renderWaypointsList();
+      });
+
+      marker.on('click', (e) => {
+        if (state.mode !== 'nav') return;
+        L.DomEvent.stopPropagation(e);
+        openEditMarkerModal(wp);
+      });
+
+      wp.marker = marker;
+      state.waypoints.push(wp);
+      renderWaypointsList();
+      return wp;
+    }
+
+    function renderWaypointsList() {
+      const list = document.getElementById('waypointsList');
+      document.getElementById('wpCount').textContent = state.waypoints.length;
+      list.innerHTML = '';
+      state.waypoints.forEach(wp => {
+        const def = SYMBOL_DEFS[wp.type] || SYMBOL_DEFS.amigo;
+        const item = document.createElement('div');
+        item.className = 'p-2 rounded border border-tac-border bg-tac-bg hover:border-tac-accent flex flex-col gap-1 transition';
+        item.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-mono font-bold text-[11px] flex items-center gap-1.5" style="color:${def.color}">
+              <span class="w-2 h-2 rounded-full" style="background:${def.color}"></span>${wp.label}
+            </span>
+            <div class="flex gap-1">
+              <button class="px-2 py-1 text-[10px] rounded bg-cyan-900/60 border border-cyan-500 hover:bg-cyan-800 text-cyan-200 font-bold" onclick="navigateToWaypoint('${wp.id}')">NAVEGAR</button>
+              <button class="px-1.5 py-0.5 text-[9px] rounded bg-tac-surface border border-tac-border hover:border-tac-accent text-white" onclick="focusWaypoint('${wp.id}')">VER</button>
+              <button class="px-1.5 py-0.5 text-[9px] rounded bg-tac-surface border border-tac-border hover:border-tac-accent text-gray-300" onclick="editWaypointById('${wp.id}')">EDIT</button>
+            </div>
+          </div>
+          <div class="font-mono text-[10px] text-tac-accent">${toMGRS(wp.lat, wp.lon)}</div>
+          ${wp.notes ? `<div class="text-[10px] text-gray-400 truncate">${wp.notes}</div>` : ''}
+        `;
+        list.appendChild(item);
+      });
+      refreshBdOriginSelect();
+    }
+
+    window.focusWaypoint = (id) => {
+      const wp = state.waypoints.find(w => w.id === id);
+      if (wp) map.setView([wp.lat, wp.lon], Math.max(map.getZoom(), 16));
+    };
+    window.editWaypointById = (id) => {
+      const wp = state.waypoints.find(w => w.id === id);
+      if (wp) openEditMarkerModal(wp);
+    };
+
+    function openEditMarkerModal(wp) {
+      document.getElementById('editMarkerId').value = wp.id;
+      document.getElementById('editMarkerLabel').value = wp.label;
+      document.getElementById('editMarkerNotes').value = wp.notes;
+      document.getElementById('editMarkerModal').classList.remove('hidden');
+    }
+
+    /* --------------------------------------------------------------------------
+     * 5. EJERCICIO TÁCTICO PRECARGADO (CMT ALIJARES, TOLEDO - CEGET 2018)
+     * -------------------------------------------------------------------------- */
+    function loadSampleScenario() {
+      addWaypoint({ type: 'op',          label: 'PO Cerro Emperador', lat: 39.8475, lon: -4.0210, notes: 'Puesto de Observación principal (sector oeste).' });
+      addWaypoint({ type: 'amigo',       label: 'Vértice Toledo',     lat: 39.8571, lon: -4.0235, notes: 'Referencia Catedral / Vértice 30SVK123124 (Z: 529 m).' });
+      addWaypoint({ type: 'neutral',     label: 'Vivac V-1',          lat: 39.8415, lon: -4.0065, notes: 'Zona de Vivac / Punto de Reunión V-1.' });
+      addWaypoint({ type: 'obj',         label: 'OBJ ZA-4',           lat: 39.8435, lon: -4.0010, notes: 'Objetivo / Zona de caída de proyectiles (Peligro).' });
+      addWaypoint({ type: 'desconocido', label: 'Cerro Granao 691m',  lat: 39.8055, lon: -3.9725, notes: 'Cota máxima del mapa CMT Alijares (691 m).' });
+
+      // Ruta de aproximación: PO Cerro del Emperador -> V-1 -> ZA-4
+      const routeCoords = [
+        [39.8475, -4.0210],
+        [39.8415, -4.0065],
+        [39.8435, -4.0010]
+      ];
+      L.polyline(routeCoords, { color: '#22c55e', weight: 2.5, dashArray: '6, 6' }).addTo(drawingsLayer);
+      state.routes.push({ name: 'Ruta Aproximación Emperador → V-1 → ZA-4', coords: routeCoords });
+
+      // Zona restringida / Sector de tiro en torno a ZA-4
+      const polyCoords = [
+        [39.8468, -4.0050],
+        [39.8468, -3.9970],
+        [39.8402, -3.9970],
+        [39.8402, -4.0050]
+      ];
+      L.polygon(polyCoords, { color: '#f43f5e', weight: 1.5, fillColor: '#f43f5e', fillOpacity: 0.14 }).addTo(drawingsLayer);
+      state.polygons.push({ name: 'Sector de Tiro Restringido ZA-4', coords: polyCoords });
+    }
+    loadSampleScenario();
+
+    /* --------------------------------------------------------------------------
+     * 6. INTERACCIÓN DEL MAPA: REGLA, LOS, ANILLOS, DIBUJO Y SÍMBOLOS
+     * -------------------------------------------------------------------------- */
+    function setMode(newMode, labelText) {
+      state.mode = newMode;
+      document.getElementById('activeModeLabel').textContent = labelText;
+      document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+      map.getContainer().classList.toggle('cursor-crosshair-tac', newMode !== 'nav');
+      state.drawPoints = [];
+      if (state.tempLine) { drawingsLayer.removeLayer(state.tempLine); state.tempLine = null; }
+    }
+
+    map.on('mousemove', (e) => {
+      const { lat, lng } = e.latlng;
+      document.getElementById('cursorMGRS').textContent = toMGRS(lat, lng);
+      document.getElementById('cursorUTM').textContent = latLonToUTM(lat, lng);
+      document.getElementById('cursorLatLon').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      document.getElementById('cursorDMS').textContent = `${toDMS(lat, true)} ${toDMS(lng, false)}`;
+    });
+
+    map.on('click', (e) => {
+      const { lat, lng } = e.latlng;
+
+      // Elegir destino de navegación pulsando en el mapa
+      if (state.mode === 'nav_pick') {
+        setDestination(lat, lng, 'Punto del mapa');
+        setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+        return;
+      }
+
+      // Colocar símbolo
+      if (state.mode.startsWith('symbol:')) {
+        const symType = state.mode.split(':')[1];
+        addWaypoint({ type: symType, lat, lon: lng, label: `${SYMBOL_DEFS[symType].label}-${state.waypoints.length + 1}` });
+        showToast(`Símbolo ${SYMBOL_DEFS[symType].label} colocado.`, 'info');
+        return;
+      }
+
+      // Elegir origen en el mapa para Rumbo y Distancia
+      if (state.mode === 'bd_pick') {
+        setBdOrigin(lat, lng, 'Punto del mapa');
+        setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+        showToast('Origen de rumbo fijado en el mapa.', 'info');
+        return;
+      }
+
+      // Regla multipunto
+      if (state.mode === 'measure') {
+        state.measurePoints.push([lat, lng]);
+        L.circleMarker([lat, lng], { radius: 4, color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 1 }).addTo(measureLayer);
+        updateMeasure();
+        return;
+      }
+
+      // Perfil de elevación / LOS (Punto A -> Punto B)
+      if (state.mode === 'los') {
+        state.losPoints.push([lat, lng]);
+        const lbl = state.losPoints.length === 1 ? 'A (OBS)' : 'B (OBJ)';
+        L.marker([lat, lng], {
+          icon: L.divIcon({ className: 'tac-label', html: lbl, iconSize: [50, 18] })
+        }).addTo(losLayer);
+        if (state.losPoints.length === 2) {
+          runLOSAnalysis(state.losPoints[0], state.losPoints[1]);
+          state.losPoints = [];
+          setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+        } else {
+          showToast('Ahora selecciona el punto B (Objetivo) para calcular LOS.', 'info');
+        }
+        return;
+      }
+
+      // Anillos de alcance concéntricos
+      if (state.mode === 'rings') {
+        const radii = document.getElementById('ringsRadiiInput').value
+          .split(',').map(v => parseFloat(v.trim())).filter(v => !isNaN(v) && v > 0);
+        radii.forEach(r => {
+          L.circle([lat, lng], { radius: r, color: '#22c55e', weight: 1.2, fill: false, dashArray: '4,4' }).addTo(ringsLayer);
+          const offsetLat = lat + (r / 111320);
+          L.marker([offsetLat, lng], {
+            icon: L.divIcon({ className: 'tac-label', html: r >= 1000 ? `${(r/1000).toFixed(1)} km` : `${r} m`, iconSize: [44, 14] }),
+            interactive: false
+          }).addTo(ringsLayer);
+        });
+        showToast(`Anillos trazados (${radii.length} radios).`, 'info');
+        setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+        return;
+      }
+
+      // Dibujo de Ruta o Polígono
+      if (state.mode === 'draw_route' || state.mode === 'draw_poly') {
+        state.drawPoints.push([lat, lng]);
+        if (state.tempLine) drawingsLayer.removeLayer(state.tempLine);
+        if (state.mode === 'draw_route') {
+          state.tempLine = L.polyline(state.drawPoints, { color: '#38bdf8', weight: 2.5 }).addTo(drawingsLayer);
+        } else {
+          state.tempLine = L.polygon(state.drawPoints, { color: '#f59e0b', weight: 2, fillOpacity: 0.15 }).addTo(drawingsLayer);
+        }
+      }
+    });
+
+    map.on('dblclick', () => {
+      if (state.mode === 'measure') {
+        setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+      } else if (state.mode === 'draw_route' && state.drawPoints.length >= 2) {
+        state.routes.push({ name: `Ruta ${state.routes.length + 1}`, coords: [...state.drawPoints] });
+        state.tempLine = null;
+        showToast('Ruta guardada.', 'info');
+        setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+      } else if (state.mode === 'draw_poly' && state.drawPoints.length >= 3) {
+        state.polygons.push({ name: `Zona ${state.polygons.length + 1}`, coords: [...state.drawPoints] });
+        state.tempLine = null;
+        showToast('Zona/Sector guardado.', 'info');
+        setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+      }
+    });
+
+    function updateMeasure() {
+      const pts = state.measurePoints;
+      if (pts.length < 2) return;
+      if (window._measureLine) measureLayer.removeLayer(window._measureLine);
+      window._measureLine = L.polyline(pts, { color: '#f59e0b', weight: 2.5 }).addTo(measureLayer);
+
+      let total = 0;
+      const segList = document.getElementById('measureSegmentsList');
+      segList.innerHTML = '';
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d = map.distance(pts[i], pts[i + 1]);
+        total += d;
+        const azGeo = calcBearing(pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1]);
+        const azMag = (azGeo - state.declination + 360) % 360;
+        const backAz = (azMag + 180) % 360;
+        const mils = degToMils(azMag);
+
+        document.getElementById('hudAzimuth').textContent = `${azMag.toFixed(1)}°`;
+        document.getElementById('hudMils').textContent = `(${String(mils).padStart(4,'0')} mils)`;
+
+        const row = document.createElement('div');
+        row.className = 'flex justify-between border-b border-tac-border/40 pb-0.5';
+        row.innerHTML = `<span>T${i+1}: ${d >= 1000 ? (d/1000).toFixed(2)+'km' : Math.round(d)+'m'}</span>
+                         <span class="text-amber-400">${azMag.toFixed(1)}°/${mils}m (C:${backAz.toFixed(0)}°)</span>`;
+        segList.appendChild(row);
+      }
+      document.getElementById('measureTotalDist').textContent = total >= 1000 ? `${(total/1000).toFixed(2)} km` : `${Math.round(total)} m`;
+    }
+
+    /* --------------------------------------------------------------------------
+     * 8.5. RUMBO Y DISTANCIA (CÁLCULO GEODÉSICO DIRECTO Y SALTOS ENCADENADOS)
+     * -------------------------------------------------------------------------- */
+    // Fórmula directa esférica (Haversine inversa): calcula lat/lon de destino
+    // a partir de origen, rumbo geográfico (0-360°) y distancia en metros.
+    function destinationPoint(lat, lon, bearingDeg, distanceMeters) {
+      const R = 6371000; // Radio medio terrestre en metros
+      const toRad = d => d * Math.PI / 180;
+      const toDeg = r => r * 180 / Math.PI;
+      const φ1 = toRad(lat);
+      const λ1 = toRad(lon);
+      const θ = toRad(bearingDeg);
+      const δ = distanceMeters / R;
+
+      const sinφ2 = Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ);
+      const φ2 = Math.asin(Math.max(-1, Math.min(1, sinφ2)));
+      const y = Math.sin(θ) * Math.sin(δ) * Math.cos(φ1);
+      const x = Math.cos(δ) - Math.sin(φ1) * Math.sin(φ2);
+      const λ2 = λ1 + Math.atan2(y, x);
+      return [toDeg(φ2), ((toDeg(λ2) + 540) % 360) - 180];
+    }
+
+    function refreshBdOriginSelect() {
+      const sel = document.getElementById('bdOriginSelect');
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = '<option value="">-- Seleccionar waypoint --</option>';
+      state.waypoints.forEach(wp => {
+        const opt = document.createElement('option');
+        opt.value = wp.id;
+        opt.textContent = `${wp.label} (${toMGRS(wp.lat, wp.lon)})`;
+        sel.appendChild(opt);
+      });
+      if (prev) sel.value = prev;
+    }
+
+    function setBdOrigin(lat, lon, label = 'Origen') {
+      state.bdOrigin = { lat, lon, label };
+      document.getElementById('bdOriginCoords').textContent = `Origen: ${label} · ${toMGRS(lat, lon)}`;
+    }
+
+    function updateBdHud() {
+      if (!state.bdTarget) return;
+      const refLatLng = state.gpsLastLatLng ? state.gpsLastLatLng : (state.bdOrigin ? [state.bdOrigin.lat, state.bdOrigin.lon] : null);
+      if (!refLatLng) return;
+
+      const dist = map.distance(refLatLng, [state.bdTarget.lat, state.bdTarget.lon]);
+      const azGeo = calcBearing(refLatLng[0], refLatLng[1], state.bdTarget.lat, state.bdTarget.lon);
+      const azMag = (azGeo - state.declination + 360) % 360;
+      const mils = degToMils(azMag);
+
+      document.getElementById('bdHudDistLabel').textContent = state.gpsLastLatLng ? 'DISTANCIA RESTANTE (GPS)' : 'DISTANCIA DEL TRAMO';
+      document.getElementById('bdHudDist').textContent = dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${Math.round(dist)} m`;
+      document.getElementById('bdHudBearing').textContent = `${azMag.toFixed(1)}° (${mils}m)`;
+    }
+
+    function projectBearingDistance() {
+      if (!state.bdOrigin) {
+        showToast('Selecciona primero un punto de origen (waypoint, GPS o mapa).', 'warn');
+        return;
+      }
+      const rawBearing = parseFloat(document.getElementById('bdBearingInput').value);
+      const dist = parseFloat(document.getElementById('bdDistInput').value);
+      const unit = document.getElementById('bdUnitSelect').value;
+      const ref = document.getElementById('bdRefSelect').value;
+
+      if (isNaN(rawBearing) || isNaN(dist) || dist <= 0) {
+        showToast('Introduce un rumbo válido y una distancia mayor que 0 m.', 'warn');
+        return;
+      }
+
+      // Convertir a grados y aplicar declinación si es rumbo magnético
+      let bearingDeg = unit === 'mils' ? (rawBearing * 360) / 6400 : rawBearing;
+      bearingDeg = ((bearingDeg % 360) + 360) % 360;
+      const geoBearing = ref === 'mag' ? (bearingDeg + state.declination + 360) % 360 : bearingDeg;
+
+      const [destLat, destLon] = destinationPoint(state.bdOrigin.lat, state.bdOrigin.lon, geoBearing, dist);
+      state.bdTarget = { lat: destLat, lon: destLon, bearingInput: rawBearing, unit, ref, dist, geoBearing };
+
+      // Dibujar línea táctica discontinua del tramo activo
+      if (state.bdActiveLine) bdLayer.removeLayer(state.bdActiveLine);
+      state.bdActiveLine = L.polyline([[state.bdOrigin.lat, state.bdOrigin.lon], [destLat, destLon]], {
+        color: '#f59e0b', weight: 2.5, dashArray: '6, 6'
+      }).addTo(bdLayer);
+
+      // Marcador de objetivo proyectado con etiqueta
+      if (state.bdTargetMarker) bdLayer.removeLayer(state.bdTargetMarker);
+      const distLbl = dist >= 1000 ? `${(dist / 1000).toFixed(2)}km` : `${Math.round(dist)}m`;
+      const brngLbl = unit === 'mils' ? `${Math.round(rawBearing)}m` : `${rawBearing.toFixed(1)}°`;
+      state.bdTargetMarker = L.marker([destLat, destLon], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="flex flex-col items-center">
+                   <div class="w-4 h-4 rounded-full border-2 border-amber-400 bg-amber-500/30 shadow"></div>
+                   <span class="tac-label border-amber-500 text-amber-300 mt-0.5">OBJ-T${state.bdLegCount} (${brngLbl} · ${distLbl})</span>
+                 </div>`,
+          iconSize: [110, 32],
+          iconAnchor: [55, 8]
+        })
+      }).addTo(bdLayer);
+
+      // Mostrar coordenadas en el panel lateral
+      document.getElementById('bdTargetCoordsBox').classList.remove('hidden');
+      document.getElementById('bdResMGRS').textContent = toMGRS(destLat, destLon);
+      document.getElementById('bdResUTM').textContent = latLonToUTM(destLat, destLon);
+      document.getElementById('bdResLatLon').textContent = `${destLat.toFixed(5)}, ${destLon.toFixed(5)}`;
+
+      // Mostrar HUD flotante y centrar vista para abarcar origen + objetivo
+      document.getElementById('bdHudTitle').textContent = `OBJETIVO ACTUAL (TRAMO ${state.bdLegCount})`;
+      document.getElementById('bdHud').classList.remove('hidden');
+      updateBdHud();
+      setDestination(destLat, destLon, `OBJ-T${state.bdLegCount}`, true);
+      map.fitBounds(state.bdActiveLine.getBounds(), { padding: [60, 60] });
+      showToast(`Proyección trazada: ${brngLbl} · ${distLbl}`, 'info');
+    }
+
+    function clearBdProjection() {
+      bdLayer.clearLayers();
+      state.bdActiveLine = null;
+      state.bdTargetMarker = null;
+      state.bdHistoryLine = null;
+      state.bdHistoryCoords = [];
+      state.bdTarget = null;
+      state.bdLegCount = 1;
+      document.getElementById('legCounterBadge').textContent = 'TRAMO 1';
+      document.getElementById('bdTargetCoordsBox').classList.add('hidden');
+      document.getElementById('bdHud').classList.add('hidden');
+      showToast('Proyección de rumbo limpiada.', 'info');
+    }
+
+    // Eventos UI de Rumbo y Distancia
+    document.getElementById('bdOriginSelect').addEventListener('change', (e) => {
+      const wp = state.waypoints.find(w => w.id === e.target.value);
+      if (wp) setBdOrigin(wp.lat, wp.lon, wp.label);
+    });
+    document.getElementById('btnBdUseGPS').addEventListener('click', () => {
+      if (!state.gpsLastLatLng) {
+        showToast('Activa primero el GPS en la barra superior.', 'warn');
+        return;
+      }
+      setBdOrigin(state.gpsLastLatLng[0], state.gpsLastLatLng[1], 'GPS Actual');
+      showToast('Origen fijado en tu posición GPS.', 'info');
+    });
+    document.getElementById('btnBdPickMap').addEventListener('click', (e) => {
+      setMode('bd_pick', 'ELEGIR ORIGEN RUMBO');
+      e.currentTarget.classList.add('active');
+      showToast('Pulsa en el mapa para fijar el punto de origen.', 'info');
+    });
+    document.getElementById('btnBdProject').addEventListener('click', projectBearingDistance);
+    document.getElementById('btnBdGoto').addEventListener('click', () => {
+      if (state.bdTarget) map.setView([state.bdTarget.lat, state.bdTarget.lon], Math.max(map.getZoom(), 16));
+    });
+    document.getElementById('btnBdSaveWp').addEventListener('click', () => {
+      if (!state.bdTarget) return;
+      addWaypoint({
+        type: 'obj',
+        label: `OBJ-T${state.bdLegCount}`,
+        lat: state.bdTarget.lat,
+        lon: state.bdTarget.lon,
+        notes: `Proyectado ${state.bdTarget.dist} m desde ${state.bdOrigin?.label || 'origen'}.`
+      });
+      showToast('Objetivo proyectado guardado como Waypoint.', 'info');
+    });
+    document.getElementById('btnBdNextLeg').addEventListener('click', () => {
+      if (!state.bdTarget || !state.bdOrigin) return;
+      // Mantener el rastro de la ruta recorrida
+      if (state.bdHistoryCoords.length === 0) {
+        state.bdHistoryCoords.push([state.bdOrigin.lat, state.bdOrigin.lon]);
+      }
+      state.bdHistoryCoords.push([state.bdTarget.lat, state.bdTarget.lon]);
+      if (state.bdHistoryLine) bdLayer.removeLayer(state.bdHistoryLine);
+      state.bdHistoryLine = L.polyline(state.bdHistoryCoords, {
+        color: '#22c55e', weight: 2.5, opacity: 0.85
+      }).addTo(bdLayer);
+
+      // Mover origen al punto alcanzado y preparar siguiente tramo
+      const prevLabel = `Salto ${state.bdLegCount}`;
+      state.bdLegCount += 1;
+      setBdOrigin(state.bdTarget.lat, state.bdTarget.lon, prevLabel);
+      document.getElementById('legCounterBadge').textContent = `TRAMO ${state.bdLegCount}`;
+      document.getElementById('bdHudTitle').textContent = `OBJETIVO ACTUAL (TRAMO ${state.bdLegCount})`;
+      document.getElementById('bdBearingInput').value = '';
+      document.getElementById('bdDistInput').value = '';
+      document.getElementById('bdTargetCoordsBox').classList.add('hidden');
+      if (state.bdActiveLine) { bdLayer.removeLayer(state.bdActiveLine); state.bdActiveLine = null; }
+      if (state.bdTargetMarker) { bdLayer.removeLayer(state.bdTargetMarker); state.bdTargetMarker = null; }
+      state.bdTarget = null;
+      document.getElementById('bdBearingInput').focus();
+      showToast(`Origen movido a ${prevLabel}. Introduce el siguiente rumbo y metros.`, 'info');
+    });
+    document.getElementById('btnBdClear').addEventListener('click', clearBdProjection);
+    document.getElementById('btnBdHudClear').addEventListener('click', clearBdProjection);
+
+    /* --------------------------------------------------------------------------
+     * 9. EVENTOS DE UI, GPS, BUSCADOR Y ATAJOS
+     * -------------------------------------------------------------------------- */
+    // Colapsar sidebar
+    document.getElementById('btnToggleSidebar').addEventListener('click', () => {
+      document.getElementById('sidebar').classList.toggle('hidden');
+      setTimeout(() => map.invalidateSize(), 220);
+    });
+
+    // Tabs del sidebar
+    document.querySelectorAll('.sidebar-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.sidebar-tab').forEach(b => {
+          b.classList.remove('border-tac-accent', 'text-tac-accent', 'bg-tac-surface/50');
+          b.classList.add('border-transparent', 'text-gray-400');
+        });
+        btn.classList.add('border-tac-accent', 'text-tac-accent', 'bg-tac-surface/50');
+        btn.classList.remove('border-transparent', 'text-gray-400');
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.getElementById(btn.dataset.tab).classList.remove('hidden');
+      });
+    });
+
+    // Cambio de mapa base
+    document.querySelectorAll('input[name="baseLayer"]').forEach(radio => {
+      radio.addEventListener('change', (e) => {
+        Object.values(baseLayers).forEach(l => map.removeLayer(l));
+        baseLayers[e.target.value].addTo(map);
+      });
+    });
+
+    // Cuadrícula
+    document.getElementById('btnToggleGrid').addEventListener('click', (e) => {
+      state.gridEnabled = !state.gridEnabled;
+      e.currentTarget.classList.toggle('border-tac-accent', state.gridEnabled);
+      e.currentTarget.classList.toggle('text-tac-accent', state.gridEnabled);
+      drawGrid();
+    });
+    document.getElementById('gridStepSelect').addEventListener('change', (e) => {
+      state.gridStep = parseFloat(e.target.value);
+      drawGrid();
+    });
+
+    // Declinación magnética
+    document.getElementById('inputDeclination').addEventListener('change', (e) => {
+      state.declination = parseFloat(e.target.value) || 0;
+      updateMeasure();
+    });
+
+    // Buscador de coordenadas (MGRS o Lat,Lon)
+    document.getElementById('btnCoordSearch').addEventListener('click', () => {
+      const raw = document.getElementById('coordSearchInput').value.trim();
+      if (!raw) return;
+      try {
+        let lat, lon;
+        if (raw.includes(',')) {
+          const parts = raw.split(',').map(Number);
+          lat = parts[0]; lon = parts[1];
+        } else {
+          const res = mgrs.toPoint(raw.replace(/\s+/g, ''));
+          lon = res[0]; lat = res[1];
+        }
+        if (isNaN(lat) || isNaN(lon)) throw new Error();
+        map.setView([lat, lon], 16);
+        addWaypoint({ type: 'desconocido', label: 'BUSQ', lat, lon, notes: `Buscado: ${raw}` });
+        showToast('Coordenada localizada.', 'info');
+      } catch {
+        showToast('Formato no válido. Usa MGRS o Lat,Lon.', 'error');
+      }
+    });
+
+    // Botones de herramientas
+    document.getElementById('toolMeasure').addEventListener('click', (e) => {
+      setMode('measure', 'REGLA MULTIPUNTO');
+      e.currentTarget.classList.add('active');
+    });
+    document.getElementById('toolLOS').addEventListener('click', (e) => {
+      setMode('los', 'SELECCIONE A→B (LOS)');
+      e.currentTarget.classList.add('active');
+      showToast('Pulsa punto A (Observador) en el mapa.', 'info');
+    });
+    document.getElementById('toolRings').addEventListener('click', (e) => {
+      setMode('rings', 'ANILLOS DE ALCANCE');
+      e.currentTarget.classList.add('active');
+      showToast('Pulsa el centro de los anillos en el mapa.', 'info');
+    });
+    document.getElementById('toolClearMeasure').addEventListener('click', () => {
+      state.measurePoints = [];
+      measureLayer.clearLayers();
+      ringsLayer.clearLayers();
+      losLayer.clearLayers();
+      document.getElementById('measureTotalDist').textContent = '0 m';
+      document.getElementById('measureSegmentsList').innerHTML = '';
+      document.getElementById('losPanel').classList.add('hidden');
+      showToast('Mediciones y anillos limpiados.', 'info');
+    });
+    document.getElementById('toolDrawRoute').addEventListener('click', (e) => {
+      setMode('draw_route', 'DIBUJAR RUTA (Doble clic fin)');
+      e.currentTarget.classList.add('active');
+    });
+    document.getElementById('toolDrawPoly').addEventListener('click', (e) => {
+      setMode('draw_poly', 'DIBUJAR ZONA (Doble clic fin)');
+      e.currentTarget.classList.add('active');
+    });
+    document.querySelectorAll('.sym-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const type = btn.dataset.sym;
+        setMode(`symbol:${type}`, `COLOCAR: ${SYMBOL_DEFS[type].label.toUpperCase()}`);
+        btn.classList.add('active');
+      });
+    });
+
+    // GPS en tiempo real
+    document.getElementById('btnGPS').addEventListener('click', toggleGPS);
+    function toggleGPS() {
+      if (!navigator.geolocation) {
+        showToast('Geolocalización no soportada en este dispositivo.', 'error');
+        return;
+      }
+      if (state.gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(state.gpsWatchId);
+        state.gpsWatchId = null;
+        document.getElementById('gpsLabel').textContent = 'GPS';
+        showToast('GPS detenido.', 'info');
+        return;
+      }
+      state.gpsWatchId = navigator.geolocation.watchPosition((pos) => {
+        const { latitude, longitude, accuracy, heading: gpsHeading, speed: gpsSpeed } = pos.coords;
+        state.gpsLastLatLng = [latitude, longitude];
+        if (gpsHeading != null && !isNaN(gpsHeading) && gpsSpeed > 1 && Date.now() - state.lastSensorTs > 3000) {
+          setHeading(gpsHeading);
+        }
+        document.getElementById('gpsLabel').textContent = `±${Math.round(accuracy)}m`;
+        if (!state.gpsMarker) {
+          state.gpsMarker = L.circleMarker([latitude, longitude], { radius: 6, color: '#fff', fillColor: '#22c55e', fillOpacity: 1, weight: 2 }).addTo(map);
+          state.gpsCircle = L.circle([latitude, longitude], { radius: accuracy, color: '#22c55e', weight: 1, fillOpacity: 0.1 }).addTo(map);
+          map.setView([latitude, longitude], 16);
+        } else {
+          state.gpsMarker.setLatLng([latitude, longitude]);
+          state.gpsCircle.setLatLng([latitude, longitude]).setRadius(accuracy);
+        }
+        // Actualizar distancia restante y rumbo en tiempo real si hay objetivo proyectado
+        updateBdHud();
+        updateNav();
+      }, () => {
+        showToast('No se pudo obtener la señal GPS.', 'error');
+      }, { enableHighAccuracy: true });
+    }
+
+    /* --------------------------------------------------------------------------
+     * 10. NAVEGACIÓN SIMPLE: DESTINO, BRÚJULA LATERAL Y ORIENTACIÓN DEL USUARIO
+     * -------------------------------------------------------------------------- */
+    const navLayer = L.layerGroup().addTo(map);
+    state.destination = null;
+    state.heading = null;       // Rumbo hacia el que miras (grados, respecto al Norte geográfico)
+    state.lastSensorTs = 0;
+    state.sensorOn = false;
+    let navLine = null, navMarker = null;
+
+    const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+    const cardinal = (deg) => CARDINALS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+    const fmtDist = (d) => d >= 1000 ? `${(d / 1000).toFixed(2)} km` : `${Math.round(d)} m`;
+
+    function setHeading(deg) {
+      // Suavizado circular para que la brújula no tiemble
+      if (state.heading === null) state.heading = deg;
+      else {
+        const diff = ((deg - state.heading + 540) % 360) - 180;
+        state.heading = (state.heading + diff * 0.25 + 360) % 360;
+      }
+      updateCompass();
+      updateNav();
+      applyMapRotation();
+    }
+
+    // Mapa "mirando hacia delante": tu frente queda siempre arriba
+    state.rotateMap = false;
+    let lastAppliedBearing = null;
+    function applyMapRotation() {
+      if (!state.rotateMap || state.heading === null || typeof map.setBearing !== 'function') return;
+      if (lastAppliedBearing !== null && Math.abs(((state.heading - lastAppliedBearing + 540) % 360) - 180) < 3) return;
+      lastAppliedBearing = state.heading;
+      map.setBearing(state.heading);
+    }
+    document.getElementById('fabRotate').addEventListener('click', () => {
+      if (typeof map.setBearing !== 'function') { showToast('No se pudo cargar el plugin de rotación (¿sin internet?).', 'error'); return; }
+      state.rotateMap = !state.rotateMap;
+      document.getElementById('fabRotate').classList.toggle('border-emerald-400', state.rotateMap);
+      document.getElementById('fabRotateLbl').textContent = state.rotateMap ? 'Norte arriba' : 'Girar mapa';
+      if (state.rotateMap) {
+        if (state.heading === null) { enableCompass(); showToast('Mapa girará cuando la brújula detecte tu orientación.', 'info'); }
+        lastAppliedBearing = null;
+        applyMapRotation();
+      } else {
+        map.setBearing(0);
+        lastAppliedBearing = null;
+      }
+    });
+
+    function updateCompass() {
+      const dial = document.getElementById('compassDial');
+      const readout = document.getElementById('compassReadout');
+      if (state.heading === null) {
+        dial.style.transform = 'rotate(0deg)';
+        readout.textContent = 'Norte fijo ↑ (pulsa Brújula)';
+        return;
+      }
+      // El dial gira al revés que tú: la N siempre señala el Norte real
+      dial.style.transform = `rotate(${-state.heading}deg)`;
+      readout.textContent = `Mirando: ${Math.round(state.heading)}° ${cardinal(state.heading)}`;
+    }
+
+    function onOrientation(e) {
+      let h = null;
+      if (e.webkitCompassHeading != null) {
+        h = e.webkitCompassHeading;                 // iOS (magnético)
+      } else if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) {
+        h = (360 - e.alpha) % 360;                  // Android (magnético)
+      }
+      if (h === null || isNaN(h)) return;
+      h += (screen.orientation && screen.orientation.angle) || 0;
+      h = (h + state.declination + 360) % 360;      // magnético → geográfico
+      state.lastSensorTs = Date.now();
+      setHeading(h);
+    }
+
+    async function enableCompass() {
+      if (state.sensorOn) { showToast('Brújula ya activa. Mueve el móvil en "8" si no es precisa.', 'info'); return; }
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const r = await DeviceOrientationEvent.requestPermission();
+          if (r !== 'granted') { showToast('Permiso de brújula denegado.', 'error'); return; }
+        }
+      } catch { /* continuar */ }
+      window.addEventListener('deviceorientationabsolute', onOrientation, true);
+      window.addEventListener('deviceorientation', onOrientation, true);
+      state.sensorOn = true;
+      showToast('Brújula activada: la N apunta al Norte real.', 'info');
+      setTimeout(() => {
+        if (Date.now() - state.lastSensorTs > 2500) showToast('Sin sensor de brújula en este dispositivo. Se usará el rumbo del GPS al moverte.', 'warn');
+      }, 2500);
+    }
+
+    function setDestination(lat, lon, name, silent = false) {
+      state.destination = { lat, lon, name };
+      navLayer.clearLayers();
+      navMarker = L.marker([lat, lon], {
+        interactive: false,
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="flex flex-col items-center"><div class="w-5 h-5 rounded-full border-4 border-cyan-300 bg-cyan-500/40 animate-pulse"></div><span class="tac-label border-cyan-400 text-cyan-200 mt-0.5">${name}</span></div>`,
+          iconSize: [90, 34], iconAnchor: [45, 10]
+        })
+      }).addTo(navLayer);
+      document.getElementById('navBanner').classList.remove('hidden');
+      document.getElementById('navName').textContent = name;
+      document.getElementById('compassDest').classList.remove('hidden');
+      if (!state.gpsWatchId && !silent) {
+        toggleGPS(); // Activa el GPS automáticamente para guiarte
+        showToast(`Destino: ${name}. Activando GPS…`, 'info');
+      } else if (!silent) {
+        showToast(`Destino: ${name}`, 'info');
+      }
+      updateNav();
+    }
+
+    function clearDestination() {
+      state.destination = null;
+      navLayer.clearLayers();
+      navLine = null;
+      document.getElementById('navBanner').classList.add('hidden');
+      document.getElementById('compassDest').classList.add('hidden');
+    }
+
+    function updateNav() {
+      const dest = state.destination;
+      if (!dest) return;
+      const info = document.getElementById('navInfo');
+      const hint = document.getElementById('navHint');
+      const arrow = document.getElementById('navArrow');
+      const cDest = document.getElementById('compassDest');
+      const from = state.gpsLastLatLng || (state.bdOrigin ? [state.bdOrigin.lat, state.bdOrigin.lon] : null);
+      if (!from) {
+        info.textContent = 'Esperando señal GPS…';
+        hint.textContent = '';
+        return;
+      }
+      const dist = map.distance(from, [dest.lat, dest.lon]);
+      const az = calcBearing(from[0], from[1], dest.lat, dest.lon);       // geográfico
+      const azMag = (az - state.declination + 360) % 360;
+      info.textContent = `${fmtDist(dist)} · ${Math.round(az)}° ${cardinal(az)} (${degToMils(azMag)} mils mag.)`;
+
+      // Flecha relativa a tu frente (si no hay sensor, relativa al Norte)
+      const rel = (az - (state.heading || 0) + 360) % 360;
+      arrow.style.transform = `rotate(${rel}deg)`;
+      cDest.style.transform = `rotate(${az - (state.heading || 0)}deg)`;
+      if (state.heading !== null) {
+        const d = ((rel + 180) % 360) - 180;
+        if (dist < 15) hint.textContent = '✔ Has llegado';
+        else if (Math.abs(d) < 12) hint.textContent = '⬆ Sigue recto';
+        else hint.textContent = d > 0 ? `↱ Gira a la derecha ${Math.round(d)}°` : `↰ Gira a la izquierda ${Math.round(-d)}°`;
+      } else {
+        hint.textContent = dist < 15 ? '✔ Has llegado' : 'Activa la brújula para ver la flecha según tu orientación';
+      }
+
+      if (navLine) navLayer.removeLayer(navLine);
+      navLine = L.polyline([from, [dest.lat, dest.lon]], { color: '#22d3ee', weight: 3, dashArray: '8,8' }).addTo(navLayer);
+    }
+
+    window.navigateToWaypoint = (id) => {
+      const wp = state.waypoints.find(w => w.id === id);
+      if (wp) setDestination(wp.lat, wp.lon, wp.label);
+    };
+
+    document.getElementById('btnNavClear').addEventListener('click', clearDestination);
+    document.getElementById('fabGPS').addEventListener('click', () => {
+      if (state.gpsLastLatLng) map.setView(state.gpsLastLatLng, Math.max(map.getZoom(), 16));
+      else if (state.gpsWatchId === null) toggleGPS();
+      else showToast('Buscando señal GPS…', 'info');
+    });
+    document.getElementById('fabDest').addEventListener('click', (e) => {
+      setMode('nav_pick', 'ELEGIR DESTINO');
+      e.currentTarget.classList.add('active');
+      showToast('Pulsa en el mapa donde quieres ir (o usa NAVEGAR en un waypoint).', 'info');
+    });
+    document.getElementById('fabCompass').addEventListener('click', enableCompass);
+    updateCompass();
+
+    // En pantallas pequeñas el panel lateral empieza oculto para ver el mapa
+    if (window.innerWidth < 768) document.getElementById('sidebar').classList.add('hidden');
+    // Android: la brújula funciona sin permiso, se activa sola
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableCompass();
+
+    // Modales
+    document.getElementById('btnCloseLOS').addEventListener('click', () => document.getElementById('losPanel').classList.add('hidden'));
+    document.getElementById('btnExportModal').addEventListener('click', () => document.getElementById('exportModal').classList.remove('hidden'));
+    document.getElementById('btnCloseExport').addEventListener('click', () => document.getElementById('exportModal').classList.add('hidden'));
+    document.getElementById('btnCloseEditMarker').addEventListener('click', () => document.getElementById('editMarkerModal').classList.add('hidden'));
+
+    document.getElementById('btnSaveMarker').addEventListener('click', () => {
+      const id = document.getElementById('editMarkerId').value;
+      const wp = state.waypoints.find(w => w.id === id);
+      if (wp) {
+        wp.label = document.getElementById('editMarkerLabel').value || wp.label;
+        wp.notes = document.getElementById('editMarkerNotes').value;
+        wp.marker.setIcon(getSymbolIcon(wp.type, wp.label));
+        renderWaypointsList();
+        showToast('Símbolo actualizado.', 'info');
+      }
+      document.getElementById('editMarkerModal').classList.add('hidden');
+    });
+
+    document.getElementById('btnDeleteMarker').addEventListener('click', () => {
+      const id = document.getElementById('editMarkerId').value;
+      const idx = state.waypoints.findIndex(w => w.id === id);
+      if (idx !== -1) {
+        symbolsLayer.removeLayer(state.waypoints[idx].marker);
+        state.waypoints.splice(idx, 1);
+        renderWaypointsList();
+        showToast('Símbolo eliminado.', 'warn');
+      }
+      document.getElementById('editMarkerModal').classList.add('hidden');
+    });
+
+    // Atajos de teclado
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        setMode('nav', 'NAVEGACIÓN / EXPLORAR');
+        document.getElementById('exportModal').classList.add('hidden');
+        document.getElementById('editMarkerModal').classList.add('hidden');
+      }
+    });
+  </script>
+</body>
+</html>
